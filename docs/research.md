@@ -70,6 +70,26 @@ screencaptureui[51653] CHECKEDIN: ... uiElement=1 ...
 
 推测：系统截图快捷键（⌘⇧4／⌘⇧5）会启动或复用 `com.apple.screencaptureui`。这一点需要在实现后用实际快捷键验证。已确认的事实是：该 bundle 存在、bundle id 如上、`LSUIElement = 1`。
 
+### 1.5 截图 UI 的屏幕信号与进程生命周期
+
+本机实验（2026-12-06，macOS 26.5.2，Apple M5，50 Hz 窗口轮询）：
+
+- `open -a /System/Applications/Utilities/Screenshot.app` 后，先出现 `screencapture` 进程的全屏 layer-1499 输入 shield，随后 `screencaptureui` 才启动并出现自己的 layer-1499 工具栏（800×50，屏幕底部居中）。
+- 工具栏和 shield 消失后，`screencaptureui` 进程仍存活约 5 秒，并保留一个全屏 layer-24 窗口。这个 layer-24 窗口在屏幕上仍被列出，但不属于可交互的截图 UI。
+- 实测时间线（最终实现，20 Hz 轮询，探针从应用启动后开始计时）：
+
+```
+0.024s  overlay=layer=103  shield=none
+0.440s  overlay=layer=103  shield=screencapture layer=1499  uiProcess=false
+0.521s  overlay=layer=103  shield=screencapture layer=1499  uiProcess=true
+0.823s  overlay=none       shield=screencapture layer=1499  uiProcess=true
+2.363s  overlay=none       shield=none                        uiProcess=true
+2.422s  overlay=layer=103  shield=none                        uiProcess=true
+```
+
+- 结论：判断截图 UI 是否还在，应该看「屏幕上是否还有 layer >= 1498 的 shield / 工具栏窗口」，不能看进程是否存活。进程信号会把恢复时间拖后约 5 秒，并让隐藏期间的点击排队。
+- CLI shield 比 UI agent 自己的工具栏早出现，所以「CLI shield 存在且 UI 进程在运行」也算活动信号；这样可以在 agent 工具栏出现前就开始隐藏。要求进程在运行，是为了避免残留 shield 永久隐藏叠层。
+
 ## 2. 可选的实现路线
 
 ### 路线A：只设置 `sharingType = .none`
@@ -170,10 +190,49 @@ screencaptureui[51653] CHECKEDIN: ... uiElement=1 ...
 - 不导入 `kCGWindowSharingState`、`CGWindowListCreateImage`、ScreenCaptureKit。
 - 字符串包含 `WindowDetector_mac`、`ThreadedWindowDetector`、`updateWindowPicker`。
 - 推断：Snipaste 的窗口自动识别基于 `CGWindowList`，不读 `sharingType`。因此 `sharingType = .none` 不能阻止 Snipaste 的窗口识别命中叠层。
-- Snipaste 的区域截图是否仍能排除叠层，取决于它取像素的方式。它不导入 `CGWindowListCreateImage`，可能走显示捕获，窗口服务器的合成结果应排除 `sharingType = .none` 的窗口；需要实际测试。
+
+反汇编窗口检测函数（arm64 虚拟地址 `0x10033f858` 附近）后确认了过滤条件：
+
+```
+cmp   w8, #0x67
+b.ge  <skip>
+```
+
+即 `kCGWindowLayer >= 103` 的窗口会被跳过。函数还会跳过 `kCGWindowAlpha == 0`、`kCGWindowIsOnscreen == false`、没有 bounds 的窗口。
+
+Snipaste 自己的窗口层级：
+
+- `Snipper - Snipaste`：layer 102，全屏截图选择层。
+- Snipaste 的取色/放大镜辅助窗：layer 103。
+- `Paster - Snipaste`：layer 25。
+
+`exclude_from_detection` 字符串在二进制里存在，但示例是 Windows 可执行文件名（`a.exe, b.exe`），本机 `~/.snipaste/config.ini` 没有这个键。它是 Windows 版配置项，macOS 版不读取。
+
+本机实验（2026-12-06，屏幕 1710×1112，光标位置 600,450）：
+
+| 叠层层级 | Snipaste 选中的范围 | 结果 |
+|---|---|---|
+| 无叠层 | `(208, 120, 1280 x 800)` | 选中一个普通应用窗口 |
+| `.floating`（3） | `(0, 0, 1710 x 1112)` | 选中全屏叠层，截图范围错误 |
+| 探针叠层 103 | `(8, 39, 1280 x 800)` | 选中下层应用窗口 |
+| 真实应用叠层 103 | `(8, 39, 1280 x 800)` | 选中 OpenCode 窗口（`ai.opencode.desktop`） |
+
+其中 `(8, 39, 1280 x 800)` 通过 `CGWindowListCopyWindowInfo` 核对，确实是 OpenCode 的窗口，不是全屏。
+
+测试方法说明：本轮测试中，合成的鼠标点击（`CGEvent.post` 和 `CGEvent.postToPid` 都试过）没有触发 Snipaste 截图，所以测试用向 Snipaste 进程发 Escape 来结束 Snipper。Escape 会按当前检测到的窗口保存，日志中的 `Screenshot` 范围就是检测结果；这不是「点击完成了截图」。
+
+动态升层实验：
+
+- 叠层先保持 layer 3，等 Snipaste 的 layer-102 Snipper 出现后再升到 layer 103。
+- 结果：Snipaste 没有完成截图，Snipper 停在选择状态。
+- 推断：Snipaste 在 Snipper 打开时已经缓存了窗口列表，之后再改层级来不及。
+- 结论：叠层必须在 Snipaste 打开 Snipper 之前就位于 layer 103；不能在截图过程中临时升层。
+
+`sharingType = .none` 仍然有效：真实应用在 layer 103 时，Snipaste 的区域截图不包含特效（上一轮已由用户实测确认）。
 
 ### 6.5 对当前实现的影响
 
-- 系统截图 UI 的隐藏方案是必要的，方向正确。
-- 当前 0.2 秒轮询可能比选择器第一次命中测试晚。如果用户实测发现第一次悬停选中了叠层，需要缩短轮询间隔，或改为检测 layer 1498 的 shield。
-- Snipaste 的窗口识别可能仍会命中叠层。若用户需要，可以再加「Snipaste 截图时隐藏叠层」的检测，但需要先确认 Snipaste 截图窗口的特征。
+- 系统截图 UI 的隐藏方案是必要的，方向正确。当前实现用 20 Hz 窗口轮询检测 layer >= 1498 的 UI agent 窗口；CLI shield 加 UI 进程在运行也算活动，用于提前隐藏。恢复延迟实测约 60 ms。
+- 隐藏截图 UI 的第一次命中测试仍可能有时间窗口：`screencapture` 的 shield 先出现，`screencaptureui` 的 layer-1499 窗口随后才出现。当前实现已经把「CLI shield 存在且 UI 进程在运行」作为活动条件，但叠层真正移出窗口栈还要经过窗口服务器合成，实测从 shield 出现到叠层消失约 0.38 秒。上一轮用户实测 `⌘⇧4` + 空格可以正常选窗口；如果后续发现第一次悬停仍会选中叠层，需要再提前检测，或在快捷键层面预判。
+- Snipaste 的窗口识别用「叠层常驻 layer 103」解决。副作用是 layer 103 高于菜单栏（24）和 Dock（20），特效会显示在它们之上。由于 Snipaste 的跳过阈值是 103，不存在「高于 Snipper 的 102、又低于菜单栏」的层级，只能接受这个副作用，或在 Snipaste 截图时隐藏叠层。
+- 不采用修改 Snipaste 二进制的方案：用户已授权，但常驻 layer 103 不需要修改第三方应用，升级 Snipaste 也不会失效。

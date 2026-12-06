@@ -106,6 +106,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Current render timer interval; follows the effect refresh rate.
     private var currentRenderInterval: TimeInterval = 1.0 / 60.0
 
+    /// Effect overlay window level. The default `.floating` (3) is visible to
+    /// Snipaste's macOS window detector, so its window picker selects the
+    /// full-screen overlay instead of the app window underneath. Snipaste
+    /// 2.11.3 skips candidates whose `kCGWindowLayer` is 103 or higher
+    /// (verified in its `WindowDetector_mac` code); level 103 keeps the
+    /// overlay above normal windows and clear of that detector, while staying
+    /// far below the built-in screenshot picker's layer-1499 input shield.
+    static let overlayWindowLevel = NSWindow.Level(rawValue: 103)
+
     private static let housekeepingInterval: TimeInterval = 0.5
     private static let stallThreshold: TimeInterval = 0.5
 
@@ -272,28 +281,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // dense even when events are coalesced. The click still feeds directly.
         let monitor = MouseMonitor()
         monitor.onMouseDown = { [weak self] point in
-            guard let self, self.effectsAllowed else { return }
+            guard let self, self.acceptsEffectInput else { return }
             self.startRenderTimer() // wake the idle-stopped render loop
             self.addClick(at: point)
         }
         monitor.onRightMouseDown = { [weak self] point in
-            guard let self, self.effectsAllowed, self.store.model.rightClickEnabled else { return }
+            guard let self, self.acceptsEffectInput, self.store.model.rightClickEnabled else { return }
             self.startRenderTimer()
             self.addClick(at: point)
         }
         monitor.onMiddleMouseDown = { [weak self] point in
-            guard let self, self.effectsAllowed, self.store.model.middleClickEnabled else { return }
+            guard let self, self.acceptsEffectInput, self.store.model.middleClickEnabled else { return }
             self.startRenderTimer()
             self.addClick(at: point)
         }
         monitor.onMouseDrag = { [weak self] _ in
-            guard let self, self.effectsAllowed else { return }
+            guard let self, self.acceptsEffectInput else { return }
             self.startRenderTimer()
         }
         monitor.onMouseMove = { [weak self] _ in
             // Trail follows a free move only when "always visible" is on;
             // dragging (left button held) always wakes it.
-            guard let self, self.effectsAllowed, self.store.model.trailAlwaysVisible else { return }
+            guard let self, self.acceptsEffectInput, self.store.model.trailAlwaysVisible else { return }
             self.startRenderTimer()
         }
         monitor.start()
@@ -304,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // isolation without the cursor trail.
         if getenv("BA_CLICK_LOOP") != nil {
             let loop = Timer(timeInterval: 0.9, repeats: true) { [weak self] _ in
-                guard let self, self.effectsAllowed else { return }
+                guard let self, self.acceptsEffectInput else { return }
                 guard let screenFrame = NSScreen.main?.frame ?? NSScreen.screens.first?.frame else { return }
                 self.startRenderTimer()
                 self.addClick(at: NSPoint(x: screenFrame.midX, y: screenFrame.midY))
@@ -342,8 +351,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .floating
         panel.isFloatingPanel = true
+        // isFloatingPanel resets the level to .floating, so assign ours after
+        // it (see overlayWindowLevel for why 103).
+        panel.level = Self.overlayWindowLevel
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = false
         // fullScreenAuxiliary: macOS carries the panel INTO the fullscreen
@@ -394,6 +405,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Feed a click (global point) to the overlay that owns that display.
     private func addClick(at globalPoint: NSPoint) {
+        // While the overlays are intentionally off screen, clicks belong to
+        // the screenshot UI (or the app behind a hidden fullscreen overlay).
+        // Do not queue them: ParticleSystem would replay every burst when the
+        // overlay comes back.
+        guard acceptsEffectInput else { return }
         store.registerClick()
         guard let routed = overlay(containing: globalPoint) else { return }
         routed.overlay.renderer.particleSystem.addClick(at: routed.localPoint)
@@ -432,9 +448,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !overlays.isEmpty else { return }
         if hidden {
             stopRenderTimer()
+            // Clicks made while the UI is up belong to the UI, not the effect.
+            // Drop everything queued so nothing replays on restore.
+            screenDirty = true
             for overlay in overlays {
                 overlay.window.alphaValue = 0
                 overlay.window.orderOut(nil)
+                overlay.renderer.particleSystem.clear()
             }
             return
         }
@@ -567,6 +587,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.model.enabled && (!store.model.powerConnectedOnly || onACPower)
     }
 
+    /// Whether input may spawn effects right now. The overlays are intentionally
+    /// off screen during the built-in screenshot UI and (with
+    /// showInFullscreen=false) behind a fullscreen app; clicks then belong to
+    /// the app under the cursor. Ignoring them here also keeps
+    /// ParticleSystem.pendingClicks from replaying every queued burst when the
+    /// overlay returns.
+    private var acceptsEffectInput: Bool {
+        effectsAllowed && !screenshotUIMonitor.isActive && !fullscreenHidden
+    }
+
     /// Apply the current settings and refresh the render loop. Called on any
     /// settings change and on power-state changes (battery saver).
     private func applyCurrentSettings() {
@@ -609,8 +639,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startRenderTimer() {
         // The built-in screenshot tool is on screen: keep the overlays out
         // until it closes, even if a mouse event or Space change tries to wake
-        // the render loop.
-        guard !screenshotUIMonitor.isActive else { return }
+        // the render loop. A hidden fullscreen overlay must not render either.
+        guard !screenshotUIMonitor.isActive, !fullscreenHidden else { return }
         guard renderDisplayLink == nil, let overlayView = overlays.first?.view else { return }
         overlays.forEach { $0.view.isPaused = true }
         let link = overlayView.displayLink(target: self, selector: #selector(renderTick))
@@ -635,6 +665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// events while the main thread is busy rendering.
     @objc private func renderTick() {
         guard !overlays.isEmpty else { return }
+        guard !screenshotUIMonitor.isActive, !fullscreenHidden else { return }
         let now = CACurrentMediaTime()
         lastRenderTickTime = now
         hudTicks += 1
@@ -647,7 +678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let drawNow = drawPacer.shouldDraw(at: now, budget: currentRenderInterval)
-        if effectsAllowed {
+        if acceptsEffectInput {
             // Bit 0 = left, bit 1 = right, bit 2 = middle (button 3). Any held
             // button feeds the trail so right/middle drags also draw it when
             // "always visible" is off.
@@ -750,6 +781,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if fullscreen {
             fullscreenHidden = true
             stopRenderTimer()
+            // Drop queued clicks/trails: they were made while the effect was
+            // intentionally invisible and must not replay on the way out.
+            screenDirty = true
+            overlays.forEach { $0.renderer.particleSystem.clear() }
             // alphaValue as well as orderOut: in force-topmost mode the
             // windows live in a SkyLight space that may ignore ordering.
             overlays.forEach { $0.window.alphaValue = 0 }
@@ -762,7 +797,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             startRenderTimer()
             overlays.forEach {
                 $0.window.alphaValue = 1
-                if !store.model.forceTopmost { $0.window.level = .floating }
+                if !store.model.forceTopmost { $0.window.level = Self.overlayWindowLevel }
                 $0.window.orderFrontRegardless()
             }
             reapplyTransparency()

@@ -33,8 +33,8 @@
 
 | 编号 | 优先级 | 本轮是否实现 | 状态 |
 |---|---|---|---|
-| 1 重复启动呼出设置面板 | 高 | 是 | 进行中 |
-| 2 避免被系统截图窗口选择器识别 | 高 | 是 | 进行中 |
+| 1 重复启动呼出设置面板 | 高 | 是 | 已实现并验证 |
+| 2 避免被系统截图窗口选择器识别 | 高 | 是 | 已实现；系统窗口截图已验证，Snipaste 窗口识别已修复，用户已确认常驻103 |
 | 3 配色修改 | 低 | 否 | 仅记录 |
 | 4 拖尾长度、超高采样率 | 低 | 否 | 仅记录；采样率需调研可行性 |
 
@@ -68,6 +68,15 @@
 
 - 拖尾长度可调。
 - 调研「拖尾采样频率高于显示器刷新率」的可行性，本轮不实现。
+
+### 3.5 后续追加要求（转述，非逐字）
+
+以下内容来自后续对话，我手上没有逐字原文，先按转述记录；如果措辞有偏差，以用户当时的原话为准。
+
+- Snipaste 是主要截图工具。Snipaste 的窗口识别会把本应用的全屏叠层当成目标窗口，期望选中叠层下方的真实应用窗口。
+- 系统截图 UI 退出后，叠层恢复太慢；隐藏期间的点击不应在恢复后集中回放。
+- 可以在必要时修改 Snipaste 本身。
+- 助手在触发 Snipaste 截图后，应负责关闭截图界面，不能把测试截图留在屏幕上。
 
 ---
 
@@ -117,3 +126,34 @@
   - Snipaste 的窗口自动识别使用 `CGWindowListCopyWindowInfo`，不读 `kCGWindowSharingState`。所以 `sharingType = .none` 不能阻止 Snipaste 的窗口识别命中叠层。
   - Snipaste 的区域截图是否排除叠层仍需实测；它不使用 `CGWindowListCreateImage`，可能走显示捕获，窗口服务器合成时应排除 `sharingType = .none` 的窗口。
 - 当前实现：按上述方案执行。等待用户实际验证 Snipaste 区域截图和窗口识别。
+- 后续修订：系统截图部分见 D6，Snipaste 窗口识别见 D7，输入回放见 D8。D5 中「不在 Snipaste 截图时隐藏叠层」仍然成立，最终也没有隐藏，只是改了窗口层级。
+
+### D6. 系统截图 UI 改用屏幕上的高层的窗口判断
+
+- 类型：我自行决定。
+- 原因：实测 `com.apple.screencaptureui` 关闭后进程还会存活约 5 秒，并保留一个全屏 layer-24 窗口。按进程生命周期判断会让叠层多隐藏约 5 秒。
+- 方案：`ScreenshotUIMonitor` 每 0.05 秒读一次窗口列表；满足以下任一条才算截图 UI 正在运行：
+  - 屏幕上可见、alpha > 0、layer >= 1498，且进程的 bundle ID 是 `com.apple.screencaptureui` 或 `com.apple.screenshot.launcher`；
+  - 屏幕上可见、alpha > 0、layer >= 1498，owner 是 `screencapture`，且 UI agent 进程仍在运行。后一条用于在 UI agent 自己的工具栏出现前就隐藏叠层；要求进程在运行，避免残留 shield 永久隐藏叠层。
+- 结果：layer-1499 shield 消失后约 60 ms 恢复叠层，不再等进程退出。
+
+### D7. Snipaste 窗口识别：叠层常驻 layer 103
+
+- 类型：我自行决定；用户已授权必要时修改 Snipaste，但最终没有修改第三方应用。用户已确认接受常驻103的副作用。
+- 事实：反汇编 Snipaste 2.11.3 的 `WindowDetector_mac` 后确认，它跳过 `kCGWindowLayer >= 103` 的窗口。叠层原来的 `.floating` 是 3，所以会被当成候选。
+- 方案：所有特效叠层改用 `NSWindow.Level(rawValue: 103)`。`isFloatingPanel = true` 会把层级重置为 3，所以赋值放在它之后。
+- 验证：
+  - 真实应用在 layer 103 下，光标停在 OpenCode 窗口上，向 Snipaste 发 Escape 结束 Snipper；日志为 `Screenshot (8, 39, 1280 x 800)`。核对窗口列表，是 OpenCode 窗口，不是全屏。
+  - 先把叠层留在 3，等 Snipaste 的 Snipper 出现后再升到 103，Snipaste 没有完成截图。说明它缓存了打开时的窗口列表，临时升层不可行。
+- 副作用：layer 103 高于菜单栏（24）和 Dock（20），特效会显示在它们之上。Snipaste 的阈值是 103，不存在既高于 Snipper 的 102、又低于菜单栏的层级；不修改 Snipaste 时只能接受，或在 Snipaste 截图时隐藏叠层。
+- 未采用：修改 Snipaste 二进制的层级过滤阈值。常驻 103 不需要改第三方应用，也不会因 Snipaste 升级失效。
+
+### D8. 隐藏期间不接收输入，不补播点击
+
+- 类型：我自行决定，用于修复用户报告的「恢复后集中回放」。
+- 原因：`MouseMonitor` 的点击回调在隐藏期间仍然写入 `ParticleSystem.pendingClicks`；渲染恢复后 `update` 每帧最多推进 33 ms，积压的点击会逐帧补播。
+- 方案：
+  - 新增 `acceptsEffectInput`，把特效开关、电源状态、截图 UI、全屏隐藏合并成一个输入闸门；鼠标回调、点击循环、`addClick`、渲染循环都用它。
+  - 隐藏时调用 `particleSystem.clear()` 清空 bursts / shards / trail / pendingClicks，并设置 `screenDirty`，恢复后补一帧空画面。
+  - 全屏隐藏路径也做同样的清理。
+- 结果：隐藏期间的点击不再计入统计、不再入队，恢复后也不会回放。

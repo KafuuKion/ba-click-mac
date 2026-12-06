@@ -9,8 +9,14 @@ All notable changes to **BA Click** — the native macOS (Swift + Metal) version
 ### 新增 / Added
 - **重复启动呼出设置面板**：应用已在运行时再次打开 `.app`、执行 `open` 或启动命令行二进制，第二个进程会通过跨进程通知让已运行实例把设置面板带到前面，然后退出；不会叠加第二个覆盖层，也不会产生第二份鼠标监听和设置写入。
 - **截图与录屏排除**：覆盖层窗口设置 `sharingType = .none`，区域截图、全屏截图和录屏不再包含点击特效与拖尾；系统自带截图 UI 运行时覆盖层临时让出窗口栈，`⌘⇧4` + 空格 的窗口选择器可以选到下方真实应用窗口，不再出现「无法存储截图」。
+- **Snipaste 窗口识别**：覆盖层改用 Snipaste 2.11.3 检测器会跳过的 window level 103，Snipaste 的窗口选择器不再选中全屏覆盖层，而是选中下方真实应用窗口。
+
+### Changed / 变更
+- **覆盖层层级提高**：为避免被 Snipaste 当成截图目标，覆盖层从 `.floating`（3）改为 window level 103。副作用是特效会显示在菜单栏和 Dock 之上。临时升层经实测不可行：Snipaste 会缓存 Snipper 打开时的窗口列表。
 
 ### Fixed / 修复
+- **截图 UI 退出后恢复慢**：不再按 `com.apple.screencaptureui` 进程生命周期判断，改为检测屏幕上的 layer-1499 截图 UI 窗口；shield 消失后约 60 ms 恢复覆盖层，不再多等约 5 秒。
+- **截图 UI 隐藏期间的点击集中回放**：覆盖层隐藏时清空 bursts / shards / trail / pendingClicks，并通过输入闸门忽略隐藏期间的点击；恢复后不会把积压的点击逐帧补播出来。
 - **日文更新状态重复 v**：日文词条 `upToDate` 自带 `v`，与 `upToDateLabel` 的拼接叠加成 `vv1.0.0`；改为与中英文一致的 `%@` 模板。
 
 ## [1.0.0] - 2026-10-12

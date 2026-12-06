@@ -1,6 +1,7 @@
 import Foundation
 import simd
 import Darwin
+import CoreGraphics
 
 // Minimal assertion harness (kept dependency-free to match the project's
 // raw-swiftc build style). Run via ./test.sh.
@@ -90,6 +91,17 @@ func testParticleSystem() {
     ps3.clear()
     expect(ps3.bursts.isEmpty && ps3.shards.isEmpty && ps3.trail.isEmpty, "clear empties everything")
     expect(!ps3.hasActiveParticles(), "inactive after clear")
+
+    // Clicks queued while the overlay is intentionally off screen must be
+    // dropped, not replayed as a burst when the overlay comes back.
+    let ps4 = ParticleSystem()
+    ps4.setViewportHeight(1080)
+    ps4.addClick(at: SIMD2(30, 30))
+    expect(ps4.pendingClicks.count == 1, "click queued before update")
+    ps4.clear()
+    expect(ps4.pendingClicks.isEmpty, "clear drops queued clicks")
+    ps4.update(now: 1000)
+    expect(ps4.bursts.isEmpty, "queued click does not replay after clear")
 }
 
 // MARK: - SettingsStore reset to defaults
@@ -363,6 +375,129 @@ func testSingleInstanceLock() {
     )
 }
 
+// MARK: - Screenshot UI activity (pure)
+
+func testScreenshotUIMonitor() {
+    func window(
+        pid: Int,
+        layer: Int,
+        onscreen: Bool = true,
+        alpha: Double = 1,
+        owner: String? = nil
+    ) -> [String: Any] {
+        var w: [String: Any] = [
+            kCGWindowOwnerPID as String: pid,
+            kCGWindowLayer as String: layer,
+            kCGWindowIsOnscreen as String: onscreen,
+            kCGWindowAlpha as String: alpha
+        ]
+        if let owner { w[kCGWindowOwnerName as String] = owner }
+        return w
+    }
+
+    let uiPID: Int = 200
+    let bundleIDs: [pid_t: String] = [pid_t(uiPID): ScreenshotUIMonitor.screencaptureUIBundleID]
+    let resolver: (pid_t) -> String? = { bundleIDs[$0] }
+
+    // The short-lived `screencapture` CLI shield appears before the UI agent.
+    // It has no bundle id and must not keep the overlays hidden on its own: a
+    // crashed agent can leave that process (and its shield) behind.
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: 100, layer: 1499, owner: "screencapture")],
+            uiProcessRunning: false,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: CLI shield alone does not count without the agent"
+    )
+
+    // The CLI shield plus a running UI agent is the early-start signal: the
+    // agent's own toolbar appears about half a second later.
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: 100, layer: 1499, owner: "screencapture")],
+            uiProcessRunning: true,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: CLI shield counts while the agent is running"
+    )
+
+    // The UI agent's toolbar / picker window.
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: uiPID, layer: 1499)],
+            uiProcessRunning: true,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: agent high-level window is active"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: uiPID, layer: 1499)],
+            uiProcessRunning: false,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: agent window counts without the process fallback"
+    )
+
+    // Layer 1000 is the toolbar shadow, not the input shield.
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: uiPID, layer: 1000)],
+            uiProcessRunning: true,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: sub-shield window is not active"
+    )
+
+    // Regression: after the UI closes the agent keeps a layer-24 window on
+    // screen for seconds. That must not keep the overlays hidden.
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: uiPID, layer: 24)],
+            uiProcessRunning: true,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: lingering layer-24 window is not active"
+    )
+
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: uiPID, layer: 1499, onscreen: false)],
+            uiProcessRunning: true,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: off-screen window is not active"
+    )
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: uiPID, layer: 1499, alpha: 0)],
+            uiProcessRunning: true,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: invisible window is not active"
+    )
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: 300, layer: 1499, owner: "Other")],
+            uiProcessRunning: true,
+            bundleIDForPID: resolver
+        ),
+        "screenshot UI: unrelated high-layer window is not active"
+    )
+
+    // Snipaste 2.11.3's window detector skips layers >= 103; the overlay must
+    // sit at or above that cutoff, yet below the built-in picker's 1499 shield.
+    expect(
+        AppDelegate.overlayWindowLevel.rawValue >= 103,
+        "overlay level clears Snipaste's window-detection cutoff"
+    )
+    expect(
+        AppDelegate.overlayWindowLevel.rawValue < 1000,
+        "overlay level stays below the system capture shield"
+    )
+}
+
 // MARK: - Up-to-date label formatting (pure)
 
 func testUpToDateLabel() {
@@ -558,6 +693,7 @@ testVersionCompare()
 testProxyURLs()
 testDrawPacer()
 testScreenGeometryRouting()
+testScreenshotUIMonitor()
 testSingleInstanceLock()
 testUpToDateLabel()
 testAutoCheckThrottle()

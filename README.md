@@ -23,9 +23,13 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 | Power saving | Stops rendering when idle; no GPU work behind hidden fullscreen (`showInFullscreen=false`) | 闲置时停止渲染；隐藏全屏时不产生 GPU 开销（`showInFullscreen=false`） |
 | Management panel | Apple-native panel via the menu bar icon: effect on/off, launch at login, trail mode/thickness/glow, click size/brightness/opacity, refresh rate, right/middle-click toggles, power-saver toggle, force topmost, click statistics, auto update check, update status with the running version, reset to defaults, language selector | 菜单栏图标打开的 Apple 原生管理面板：效果开关、开机自启、仅接通电源时启用、强制置顶、尾迹模式/粗细/辉光、点击大小/亮度/透明度、刷新率、右键/中键开关、点击统计、自动检测更新、检查更新 + GitHub 仓库（状态栏常显当前版本号）、恢复默认设置、语言选择 |
 | Repeated launch | Opening the app again while it is running brings the existing settings panel forward instead of starting a second overlay | 应用已运行时再次打开会呼出已有设置面板，不会叠加第二个覆盖层 |
-| Screenshot friendly | The effect is excluded from screenshots and recordings; while the macOS built-in capture UI is open, the overlays step out so its window picker reaches the app underneath | 特效不进入截图和录屏；系统自带截图工具打开时覆盖层临时让出窗口栈，窗口截图能选到下方真实应用 |
+| Screenshot friendly | The effect is excluded from screenshots and recordings; the overlay level is skipped by Snipaste's window detector, and while the macOS built-in capture UI is open the overlays step out so its window picker reaches the app underneath | 特效不进入截图和录屏；叠层层级会被 Snipaste 的窗口识别跳过，系统自带截图工具打开时覆盖层临时让出窗口栈，窗口截图能选到下方真实应用 |
 | i18n | Chinese/English/Japanese UI with a language selector in the panel (auto-detect by default) | 中/英/日三语界面，面板内置语言选择器（默认跟随系统） |
 | No Dock icon | Runs as an `.accessory` app (menu bar only), so the Dock stays clean | `.accessory` 模式运行（仅菜单栏），Dock 干净 |
+
+> **Window level note / 窗口层级说明**：To stay out of Snipaste's window detector, overlays use window level 103. That is above the menu bar and Dock, so effects also render over them. Raising the level only while Snipaste is snipping does not work: Snipaste caches the window list when its Snipper opens.
+>
+> 为避开 Snipaste 的窗口识别，叠层使用 window level 103。它高于菜单栏和 Dock，因此特效也会显示在它们之上。只在 Snipaste 截图期间临时升层不可行：Snipaste 会在 Snipper 打开时缓存窗口列表。
 
 ## Status / 状态
 

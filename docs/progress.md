@@ -101,6 +101,8 @@
 - 在 Sidecar、AirPlay 等虚拟显示器上，`sharingType = .none` 的窗口可能连物理屏幕也不显示；本机只有内置屏，未验证。
 - 当前 0.2 秒轮询可能晚于系统选择器的第一次命中测试；若实测第一次悬停会选中叠层，需要缩短轮询间隔或检测 layer 1498 的输入 shield。
 
+> 以上两条与轮询相关的限制已在 2026-12-06 晚的后续修复中处理：改为 20 Hz 检测 layer-1499 窗口，Snipaste 改用 layer 103。详见本文件末尾「第2项后续修复」。
+
 ### 测试
 
 - `./build.sh`：通过。
@@ -118,3 +120,64 @@
 - 本地提交：`feat: open settings on relaunch, stay out of screenshot picker`。
 - 尚未推送到 `origin`，尚未向 upstream 发 PR。
 - 已构建并启动 `build/BaClickMac.app`，等待用户手动验证系统窗口截图和 Snipaste。
+
+### 第2项后续修复：恢复延迟、点击回放、Snipaste 识别（2026-12-06 晚）
+
+#### 现象
+
+1. 系统截图 UI 退出后，叠层要等约 5 秒才恢复。
+2. 叠层隐藏期间的点击，会在恢复后集中播放一批特效。
+3. Snipaste 用窗口识别时，选中的是全屏叠层，不是叠层下方的应用窗口；区域截图则正常。
+
+#### 原因
+
+- 旧的 `ScreenshotUIMonitor` 每 0.2 秒检查 `com.apple.screencaptureui` 进程是否存在。实测 UI 关闭后进程还会存活约 5 秒，并保留一个全屏 layer-24 窗口，所以恢复被拖后。
+- `MouseMonitor` 的鼠标回调只对 `startRenderTimer()` 做了截图 UI 隐藏判断，`addClick()` 仍然把点击写进 `ParticleSystem.pendingClicks`。`ParticleSystem.update` 又把单帧时间差钳制在 33 ms，恢复后每帧补播一段，形成集中回放。
+- Snipaste 的窗口检测按 `kCGWindowLayer >= 103` 跳过窗口。叠层默认 `.floating`（3），所以被当成候选窗口。
+
+#### 实现
+
+- `Sources/BaClickMac/ScreenshotMode.swift`
+  - 改为 20 Hz 轮询 `CGWindowListCopyWindowInfo`。
+  - 把「屏幕上可见、alpha > 0、layer >= 1498、进程的 bundle ID 是 `com.apple.screencaptureui` 或 `com.apple.screenshot.launcher`」的窗口算作截图 UI。
+  - 另外把「`screencapture` CLI 的 layer-1499 shield 存在，且 UI agent 进程在运行」也算作活动。CLI shield 比 UI agent 自己的工具栏早出现，加这条可以更早隐藏；要求进程在运行，避免残留 shield 永久隐藏。
+  - 忽略 UI 进程的 layer-24 窗口。
+- `Sources/BaClickMac/AppDelegate.swift`
+  - 新增 `acceptsEffectInput`：特效开关、电源状态、截图 UI、全屏隐藏四者都允许时才接收输入。
+  - 所有鼠标回调、点击循环、`addClick`、渲染循环都改用这个判断。
+  - 隐藏时调用 `particleSystem.clear()` 并设置 `screenDirty = true`，恢复后补一帧空画面，不重放旧点击。
+  - 叠层窗口层级从 `.floating`（3）改为 `NSWindow.Level(rawValue: 103)`；`isFloatingPanel = true` 会重置层级，所以赋值放在它之后。
+  - 全屏隐藏路径也清空粒子，避免同类回放。
+- `Sources/BaClickMac/SettingsPanel.swift`
+  - 只更新注释：面板层级 2 仍低于叠层，不再写死「叠层是 floating」。
+
+#### 验证
+
+- 用 50 Hz 探针记录系统截图 UI 的完整时间线：
+
+```
+0.440s  screencapture layer-1499 shield 出现
+0.521s  screencaptureui 进程出现
+0.823s  叠层被移出屏幕
+2.363s  layer-1499 shield 消失
+2.422s  叠层恢复到 layer 103
+```
+
+- 恢复延迟约 60 ms，且此时 `screencaptureui` 进程仍在运行，说明不再依赖进程生命周期。
+- 真实应用在 layer 103 下用 Snipaste 窗口识别，光标停在 OpenCode 窗口上，向 Snipaste 发 Escape 结束 Snipper；日志为 `Screenshot (8, 39, 1280 x 800)`。用 `CGWindowListCopyWindowInfo` 核对，是 OpenCode 的窗口，不是全屏。
+- 动态升层实验：Snipper 出现后再从 3 升到 103，Snipaste 没有完成截图。说明必须在 Snipper 打开前就位于 103，不能在截图过程中临时升层。
+- `./test.sh`：458 项通过，0 失败。
+- `./build.sh`、`./build-app.sh`：通过。
+
+#### 已验证的副作用与限制
+
+- 叠层常驻 layer 103，会显示在菜单栏（24）和 Dock（20）之上。Snipaste 的跳过阈值是 103，不存在既高于 Snipper 的 102、又低于菜单栏的层级，所以这是不修改 Snipaste 时的取舍。
+- 当前检测把 CLI shield 加 UI 进程也算作活动，但叠层从 shield 出现到真正移出窗口栈，实测仍有约 0.38 秒的间隔（含窗口服务器的合成延迟）。上一轮用户实测窗口截图正常；如果后续发现第一次悬停会选中叠层，需要再提前检测，或改为在快捷键层面预判。
+- 临时升层不可行，原因见上。
+- 2026-12-06：用户确认接受常驻 layer 103，包括特效显示在菜单栏和 Dock 之上的副作用。
+
+#### 测试辅助记录
+
+- `CGEvent.postToPid` 向 `screencaptureui` 发 Escape，这一轮没有关闭 UI；全局 Escape（`CGEvent.post(tap: .cghidEventTap)`）可以关闭。
+- 因此自动化测试只在确认 layer-1499 shield 存在时发全局 Escape，避免按键落到前台编辑器。Snipaste 的 Snipper 仍用 `CGEvent.postToPid(507, Escape)`，只影响 Snipaste。
+- 本轮测试中，合成的鼠标点击（`CGEvent.post` 和 `CGEvent.postToPid` 都试过）没有触发 Snipaste 截图。测试不能用合成点击判断窗口识别是否成功；改用向 Snipaste 进程发 Escape 结束 Snipper。Escape 会按当前检测到的窗口保存，`Screenshot` 日志里的范围就是检测结果。

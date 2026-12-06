@@ -15,11 +15,13 @@
 |---|---|
 | `docs/requirements.md` | 用户原始需求（逐字）、理解口径、实现决策、待确认问题 |
 | `docs/progress.md` | 按时间顺序的进展、当前状态、事故记录 |
-| `docs/research.md` | 截图窗口选择器调研、来源链接、本机实验数据 |
+| `docs/research.md` | 截图窗口选择器与 Snipaste 窗口识别调研、来源链接、本机实验数据 |
 | `README.md` | 上游项目说明（功能、构建方式） |
 | `Sources/BaClickMac/main.swift` | 应用入口、单实例检查 |
 | `Sources/BaClickMac/SingleInstance.swift` | `flock` 单实例实现 |
-| `Sources/BaClickMac/AppDelegate.swift` | 叠层窗口、渲染循环、菜单栏、设置面板接线 |
+| `Sources/BaClickMac/InstanceActivation.swift` | 第二个实例通知已运行实例打开设置面板 |
+| `Sources/BaClickMac/ScreenshotMode.swift` | 系统截图 UI 的窗口检测与隐藏/恢复 |
+| `Sources/BaClickMac/AppDelegate.swift` | 叠层窗口、渲染循环、菜单栏、输入闸门、设置面板接线 |
 | `Sources/BaClickMac/SettingsPanel.swift` | 设置面板 UI 与显示逻辑 |
 | `Sources/BaClickMac/MouseMonitor.swift` | 全局鼠标事件监听 |
 
@@ -36,9 +38,14 @@
 
 - 仓库已 fork、clone、平铺到项目根目录。
 - 第1项已实现并验证：重复启动会打开已有设置面板，不会产生第二个实例。
-- 第2项已实现：叠层设置 `sharingType = .none`，并在系统截图 UI 运行时临时隐藏；隐藏/恢复机制已验证，系统窗口截图待用户实际按键确认。
+- 第2项已实现：
+  - 叠层设置 `sharingType = .none`，区域截图和录屏不包含特效。
+  - 系统截图 UI 打开时叠层临时移出窗口栈；改为检测屏幕上的 layer-1499 UI 窗口，shield 消失后约 60 ms 恢复。
+  - 隐藏期间不接收点击，恢复后不会集中回放。
+  - Snipaste 窗口识别：叠层常驻 layer 103，Snipaste 的检测器会跳过 layer >= 103 的窗口。已验证它能选中下方的 OpenCode 窗口。
+- 已知取舍：layer 103 高于菜单栏和 Dock，特效会显示在它们之上。临时升层经实测不可行，因为 Snipaste 会缓存 Snipper 打开时的窗口列表。用户已确认接受常驻103。
 - 第3、4项未实现，本轮不做；第4项已完成可行性调研，见 `docs/research.md` 第4节。
-- 待用户手动验证：
-  1. `⌘⇧4` 后按空格，点选普通应用窗口，确认能正常保存。
-  2. Snipaste 区域截图和窗口识别是否正常。
-- 用户确认后再提交、推送 fork，并决定是否向上游发 PR。
+- 测试：`./test.sh` 458 项通过，0 失败；`./build.sh`、`./build-app.sh` 通过。
+- 用户已确认接受常驻103。
+- 待实际使用确认：用 Snipaste 区域截图时截图画面不含特效。
+- 本轮改动已合并为本地提交，用户确认后推送到 fork；是否向上游发 PR 另行决定。

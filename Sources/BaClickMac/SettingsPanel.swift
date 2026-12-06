@@ -186,9 +186,9 @@ struct SettingsPanelView: View {
 /// non-activating, so the app never becomes frontmost and the global mouse
 /// monitor keeps feeding the overlay while the panel is used.
 final class SettingsPanelController: NSObject {
-    /// Panel window level: below the effect overlay (`NSWindow.Level.floating`)
-    /// so effects render on top, but above normal app windows (level 0).
-    /// normal = 0, floating = 3.
+    /// Panel window level: below the effect overlay (which uses a higher
+    /// custom level) so effects render on top, but above normal app windows
+    /// (level 0). normal = 0, panel = 2.
     private static let panelWindowLevel = NSWindow.Level(rawValue: 2)
     private static let minPanelWidth: CGFloat = 360
 
