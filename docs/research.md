@@ -127,3 +127,53 @@ screencaptureui[51653] CHECKEDIN: ... uiElement=1 ...
 
 - Snipaste 实际 bundle id 是 `com.Snipaste`，不是 `com.snipaste.mac`。安装路径 `/Applications/Snipaste.app`。
 - AppKit 的 `sharingType = .none` 会让窗口的 SkyLight tags 多出 `1 << 21`（本机对比：共享窗口 `0x0000200100482001`，私有窗口 `0x0000202100482001`）。这只是实现细节，不能解决窗口选择器命中问题。
+
+## 6. 补充调研：窗口选择器是否读 sharingType
+
+以下结论来自并行调研 agent 的本地二进制检查和公开源码，用于补充第1、2节。
+
+### 6.1 没有「可见但不参与选择器」的公开或私有标记
+
+- NUIKit 的私有头文件列出了已知窗口 tag：`kCGSAvoidsCaptureTagBit`、`kCGSIgnoreForExposeTagBit`、`kCGSHiddenTagBit` 等。
+  https://github.com/NUIKit/CGSInternal/blob/master/CGSWindow.h
+- 其中没有任何 tag 被描述为「跳过截图窗口选择器」。
+- `CGSSetWindowCaptureExcludeShape` 会改变捕获到的像素区域，不改变选择器资格；Electron 使用它曾被 App Store 拒绝。
+  https://github.com/electron/electron/issues/49616
+- 本地探针把浮层设置 `1<<38`（`kCGSAvoidsCaptureTagBit`）后，`screencapture -l` 仍能捕获；只有 `sharingType = .none` 能让捕获失败。没有证据表明该 tag 影响选择器。
+
+### 6.2 `screencaptureui` 的导入符号
+
+对 `/System/Library/CoreServices/screencaptureui.app/Contents/MacOS/screencaptureui` 执行 `nm -u` / `otool -L`：
+
+- 导入 `CGSCopyWindowsWithOptionsAndTags`、`CGSGetWindowTags`、`CGSGetWindowLevel`、`SLSGetWindowFrameBounds`。
+- 不导入 `CGWindowListCopyWindowInfo`、`CGSGetWindowSharingState`、`AXUIElementCopyElementAtPosition`、ScreenCaptureKit。
+- 推断：它自己从 WindowServer 的窗口列表、tag、bounds 构建候选窗口，不读 `sharingType`，也不做 Accessibility 命中测试。这解释了为什么 `sharingType = .none` 不能阻止选择器命中。
+
+### 6.3 其他应用的同类处理
+
+- vorssaint：通过检测 WindowServer layer 1498 的输入 shield 判断选择器是否活动，然后 `orderOut` 覆盖层。
+  https://github.com/vorssaint/vorssaint-utils/pull/4136
+- HyprMac：选择器命中测试会在光标停留期间保持同一个窗口；0.5 秒轮询有时太晚，fork watch 比覆盖层早 60–100ms 触发。
+  https://github.com/zacharytgray/HyprMac/pull/74
+- Snowhush：同样在截图选择器活动时 `orderOut` 覆盖层。
+  https://github.com/mbezruchko/Snowhush/pull/73
+- ChatGPT 全屏透明窗口也报告过破坏「Capture Selected Window」。
+  https://github.com/openai/codex/issues/64513
+
+结论：`orderOut` 是当前公开可用的可靠做法；时序是主要风险，检测越早越好。
+
+### 6.4 Snipaste 的窗口识别
+
+对 `/Applications/Snipaste.app/Contents/MacOS/Snipaste`（bundle id `com.Snipaste`，版本 2.11.3）执行 `nm -u`：
+
+- 导入 `CGWindowListCopyWindowInfo`、`CGWindowListCreateDescriptionFromArray`、`kCGWindowAlpha`、`kCGWindowBounds`、`kCGWindowIsOnscreen`、`kCGWindowLayer`、`kCGWindowName`、`kCGWindowOwnerName`、`kCGWindowOwnerPID`。
+- 不导入 `kCGWindowSharingState`、`CGWindowListCreateImage`、ScreenCaptureKit。
+- 字符串包含 `WindowDetector_mac`、`ThreadedWindowDetector`、`updateWindowPicker`。
+- 推断：Snipaste 的窗口自动识别基于 `CGWindowList`，不读 `sharingType`。因此 `sharingType = .none` 不能阻止 Snipaste 的窗口识别命中叠层。
+- Snipaste 的区域截图是否仍能排除叠层，取决于它取像素的方式。它不导入 `CGWindowListCreateImage`，可能走显示捕获，窗口服务器的合成结果应排除 `sharingType = .none` 的窗口；需要实际测试。
+
+### 6.5 对当前实现的影响
+
+- 系统截图 UI 的隐藏方案是必要的，方向正确。
+- 当前 0.2 秒轮询可能比选择器第一次命中测试晚。如果用户实测发现第一次悬停选中了叠层，需要缩短轮询间隔，或改为检测 layer 1498 的 shield。
+- Snipaste 的窗口识别可能仍会命中叠层。若用户需要，可以再加「Snipaste 截图时隐藏叠层」的检测，但需要先确认 Snipaste 截图窗口的特征。

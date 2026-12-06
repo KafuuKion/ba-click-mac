@@ -113,4 +113,7 @@
   - 只设置 `sharingType = .none`：叠层在屏幕上可见，区域截图和录屏里不包含叠层，下方内容正常透出。
   - 系统截图窗口选择器仍然会命中叠层，因为它按窗口几何和层级做命中测试，不看内容是否可读；选中后会报「无法存储截图」。
   - 因此，要让系统窗口截图恢复正常，必须在截图 UI 打开时临时隐藏叠层。这个隐藏只发生在系统截图 UI 运行期间，不影响 Snipaste 截图时叠层的显示。
-- 当前实现：按上述方案执行。等待用户实际验证 Snipaste 和系统窗口截图。
+- 补充事实（并行调研 agent 检查 Snipaste 二进制后确认）：
+  - Snipaste 的窗口自动识别使用 `CGWindowListCopyWindowInfo`，不读 `kCGWindowSharingState`。所以 `sharingType = .none` 不能阻止 Snipaste 的窗口识别命中叠层。
+  - Snipaste 的区域截图是否排除叠层仍需实测；它不使用 `CGWindowListCreateImage`，可能走显示捕获，窗口服务器合成时应排除 `sharingType = .none` 的窗口。
+- 当前实现：按上述方案执行。等待用户实际验证 Snipaste 区域截图和窗口识别。
