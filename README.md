@@ -22,6 +22,8 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 | Live tuning | The panel applies changes live (persisted to `settings.json`); the file itself is read at launch, partial files allowed | 面板实时调参（防抖写入 `settings.json`）；配置文件本身在启动时读取，允许只写要改的键 |
 | Power saving | Stops rendering when idle; no GPU work behind hidden fullscreen (`showInFullscreen=false`) | 闲置时停止渲染；隐藏全屏时不产生 GPU 开销（`showInFullscreen=false`） |
 | Management panel | Apple-native panel via the menu bar icon: effect on/off, launch at login, trail mode/thickness/glow, click size/brightness/opacity, refresh rate, right/middle-click toggles, power-saver toggle, force topmost, click statistics, auto update check, update status with the running version, reset to defaults, language selector | 菜单栏图标打开的 Apple 原生管理面板：效果开关、开机自启、仅接通电源时启用、强制置顶、尾迹模式/粗细/辉光、点击大小/亮度/透明度、刷新率、右键/中键开关、点击统计、自动检测更新、检查更新 + GitHub 仓库（状态栏常显当前版本号）、恢复默认设置、语言选择 |
+| Repeated launch | Opening the app again while it is running brings the existing settings panel forward instead of starting a second overlay | 应用已运行时再次打开会呼出已有设置面板，不会叠加第二个覆盖层 |
+| Screenshot friendly | The effect is excluded from screenshots and recordings; while the macOS built-in capture UI is open, the overlays step out so its window picker reaches the app underneath | 特效不进入截图和录屏；系统自带截图工具打开时覆盖层临时让出窗口栈，窗口截图能选到下方真实应用 |
 | i18n | Chinese/English/Japanese UI with a language selector in the panel (auto-detect by default) | 中/英/日三语界面，面板内置语言选择器（默认跟随系统） |
 | No Dock icon | Runs as an `.accessory` app (menu bar only), so the Dock stays clean | `.accessory` 模式运行（仅菜单栏），Dock 干净 |
 

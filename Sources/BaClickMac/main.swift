@@ -5,7 +5,12 @@ import Darwin
 // stack a second overlay (double-drawn effects, racing settings writes).
 // Runs before any AppKit/monitor setup; the loser exits immediately.
 guard SingleInstance.acquire() else {
-    dlog("[instance] another BA Click is already running — exiting")
+    // A second launch (double-clicking the .app again, `open`, or running the
+    // binary next to the installed app) must not stack another overlay. Ask
+    // the instance that owns the lock to bring up its settings panel, then
+    // leave without touching AppKit.
+    dlog("[instance] another BA Click is already running — requesting settings panel")
+    InstanceActivation.requestShowSettings()
     exit(0)
 }
 

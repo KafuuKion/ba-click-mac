@@ -99,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// trail/click content itself never pixelates.
     private var drawStalenessEMA: Double = 0
     private var settingsPanel: SettingsPanelController?
+    /// Watches the built-in screenshot UI. While it is on screen the overlays
+    /// are ordered out so its window picker can reach the app underneath
+    /// (sharingType alone does not stop the picker from hit-testing them).
+    private let screenshotUIMonitor = ScreenshotUIMonitor()
     /// Current render timer interval; follows the effect refresh rate.
     private var currentRenderInterval: TimeInterval = 1.0 / 60.0
 
@@ -133,6 +137,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsPanel = SettingsPanelController(store: store, updateManager: updateManager)
         currentRenderInterval = 1.0 / Double(max(1, store.model.refreshRate))
         L10n.language = L10n.Language(rawValue: store.model.language) ?? .system
+
+        // Repeated launches cannot start a second instance (SingleInstance
+        // refuses the lock); they post this notification before exiting.
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleShowSettingsRequest(_:)),
+            name: InstanceActivation.showSettingsNotification,
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
+
         store.onChange = { [weak self] in
             guard let self else { return }
             self.applyCurrentSettings()
@@ -162,6 +177,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reason: "ba-click overlay: keep rendering and mouse handling live"
         )
 
+        // The built-in screenshot window picker hit-tests the topmost window
+        // even when its content is uncapturable. Take the overlays out while
+        // that UI is on screen, then restore them when it exits.
+        screenshotUIMonitor.onChange = { [weak self] active in
+            self?.setOverlaysHiddenForScreenshotUI(active)
+        }
+        screenshotUIMonitor.start()
+
         startRenderTimer()
 
         // Some macOS Spaces switches demote or hide the overlay window even
@@ -175,11 +198,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.updateOverlayGeometry()
                 // Don't fight the intentional hide used for fullscreen apps.
                 guard !self.fullscreenHidden else { return }
-                self.startRenderTimer()
                 // Recompute fullscreen state immediately (e.g. on app
                 // activation / Space change) instead of waiting for the next
                 // 0.5s housekeeping tick.
                 self.updateFullscreenState()
+                // Same for the screenshot UI: it owns the window stack while
+                // it is up, so do not re-order the overlays.
+                guard !self.screenshotUIMonitor.isActive else { return }
+                self.startRenderTimer()
                 self.reapplyTransparency()
                 self.overlays.forEach { $0.window.orderFrontRegardless() }
             }
@@ -332,6 +358,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ]
         panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
+        // Keep the effect out of screenshots and recordings that read window
+        // content (region captures, ScreenCaptureKit streams). This does NOT
+        // remove the window from the screenshot window picker's hit-testing;
+        // ScreenshotUIMonitor handles that separately by ordering the window
+        // out while the built-in capture UI is running.
+        panel.sharingType = .none
+        // A display change can rebuild the overlays while the screenshot UI is
+        // up; keep the fresh windows transparent until the UI exits.
+        panel.alphaValue = screenshotUIMonitor.isActive ? 0 : 1
 
         let view = TransparentMTKView(frame: NSRect(origin: .zero, size: frame.size), device: device)
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -387,6 +422,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// While the built-in screenshot UI is active, remove the overlays from
+    /// the window server. `sharingType = .none` only blocks content capture:
+    /// the picker still selects the full-screen overlay and then fails to save
+    /// the shot. Ordering the windows out is what lets the picker reach the
+    /// real app window underneath. Rendering stops at the same time so a
+    /// static capture does not compete with the effect for GPU time.
+    private func setOverlaysHiddenForScreenshotUI(_ hidden: Bool) {
+        guard !overlays.isEmpty else { return }
+        if hidden {
+            stopRenderTimer()
+            for overlay in overlays {
+                overlay.window.alphaValue = 0
+                overlay.window.orderOut(nil)
+            }
+            return
+        }
+
+        // Do not resurrect windows that were intentionally hidden because a
+        // fullscreen app is in front; updateFullscreenState will restore them
+        // when it is appropriate.
+        guard !fullscreenHidden else { return }
+        for overlay in overlays {
+            overlay.window.alphaValue = 1
+        }
+        startRenderTimer()
+        for overlay in overlays {
+            overlay.window.orderFrontRegardless()
+        }
+        reapplyTransparency()
+    }
+
     /// Keep one transparent overlay aligned with each attached display:
     /// resize in place when frames merely changed, rebuild when displays were
     /// added/removed.
@@ -409,7 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             primaryOverlay.view.addSubview(label)
         }
         applyTopmostState()
-        if !fullscreenHidden {
+        if !fullscreenHidden && !screenshotUIMonitor.isActive {
             overlays.forEach { $0.window.orderFrontRegardless() }
         }
     }
@@ -451,6 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// screen-lock level (300).
     private func reassertTopmostIfNeeded() {
         guard store.model.forceTopmost, topmostDelegated, !fullscreenHidden,
+              !screenshotUIMonitor.isActive,
               SkyLightSpace.shared.available else { return }
         guard let list = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly], kCGNullWindowID
@@ -477,7 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// timestamp.
     private func checkStall() {
         guard !overlays.isEmpty else { return }
-        if fullscreenHidden { return }
+        if fullscreenHidden || screenshotUIMonitor.isActive { return }
         guard renderDisplayLink != nil else { return }
         let now = CACurrentMediaTime()
         guard now - lastRenderTickTime > Self.stallThreshold else { return }
@@ -540,6 +607,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// (idle -> zero GPU work). Clicks / mouse moves / the click-loop wake it
     /// up again.
     private func startRenderTimer() {
+        // The built-in screenshot tool is on screen: keep the overlays out
+        // until it closes, even if a mouse event or Space change tries to wake
+        // the render loop.
+        guard !screenshotUIMonitor.isActive else { return }
         guard renderDisplayLink == nil, let overlayView = overlays.first?.view else { return }
         overlays.forEach { $0.view.isPaused = true }
         let link = overlayView.displayLink(target: self, selector: #selector(renderTick))
@@ -685,6 +756,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlays.forEach { $0.window.orderOut(nil) }
         } else {
             fullscreenHidden = false
+            // The screenshot UI still owns the window stack; restore when it
+            // exits via setOverlaysHiddenForScreenshotUI(false).
+            guard !screenshotUIMonitor.isActive else { return }
             startRenderTimer()
             overlays.forEach {
                 $0.window.alphaValue = 1
@@ -832,6 +906,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openPanel(_ sender: Any?) {
         // Idempotent: opens the panel, or brings it forward if already open.
+        showSettingsPanel()
+    }
+
+    /// A second launch of the .app while this instance owns the lock posts the
+    /// distributed notification handled here. Runs on the main thread.
+    @objc private func handleShowSettingsRequest(_ notification: Notification) {
+        dlog("[instance] settings panel requested by a second launch")
+        showSettingsPanel()
+    }
+
+    /// Finder `open` on an already-running app normally goes through the
+    /// reopen path instead of launching a second process. Treat it exactly
+    /// like a repeated launch so the panel always appears.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        dlog("[instance] reopen requested — showing settings panel")
+        showSettingsPanel()
+        return true
+    }
+
+    private func showSettingsPanel() {
         settingsPanel?.show()
     }
 

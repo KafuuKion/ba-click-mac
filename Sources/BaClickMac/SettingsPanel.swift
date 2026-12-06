@@ -301,7 +301,15 @@ final class SettingsPanelController: NSObject {
                 y: frame.maxY + 4
             ))
         }
-        panel.makeKeyAndOrderFront(nil)
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        }
+        // orderFrontRegardless (instead of makeKeyAndOrderFront) also brings
+        // the panel forward when the app is in the background, e.g. when a
+        // second launch asks it to show the panel. The panel is non-activating,
+        // so this does not steal focus from the app the user is working in.
+        panel.orderFrontRegardless()
+        panel.makeKey()
         // Auto update check on open (throttled + silent inside UpdateManager).
         if store.model.autoUpdateCheck {
             updates.autoCheckIfDue()
