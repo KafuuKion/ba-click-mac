@@ -229,3 +229,9 @@
 - 包含第1、2项实现与验证，以及2026-12-07需求记录和Snipaste维护文档。没有向`upstream`推送，没有开PR。
 - 第1、2项不重做。常驻layer103已由用户确认，本轮保持。
 - 第5至8项的待确认问题按「不等确认」的默认决策执行，见`docs/requirements.md` D9。实现顺序：5→7→8→6。
+
+### Snipaste调色板脚本（仅代码，2026-12-07）
+
+- 旧`palette_tool.py`解码漏读`uniqueCount`（`>iii`只吃3个`qint32`），编码值无法往返。改为`>iiii`并加上`test`自测。
+- 新增`set_palette.py`：默认只打印粉色位`#FCC1E0`的编码值。旧稿会直接写`~/.snipaste/config.ini`，这会改本机正在用的Snipaste配置，改为必须显式`--write`。
+- 未对本机`~/.snipaste/config.ini`执行写入，未重启Snipaste。色板界面改色、Apply、文字标注验证仍在「待用户许可的本机操作」。

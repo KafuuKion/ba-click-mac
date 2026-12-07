@@ -50,4 +50,5 @@
 - 测试：`./test.sh` 458项通过，0失败；`./build.sh`、`./build-app.sh`通过。
 - 用户已确认接受常驻103。
 - 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、色板改色、第5至8项视觉确认。
-- 第1、2项及2026-12-07文档已推送到fork的`origin/main`（`3f85d17`）。不向`upstream`推送，是否发PR另行决定。
+- Snipaste`Interface/palette`编解码脚本已修好往返解码，默认不写本机配置。
+- 第1、2项及后续文档已推送到fork的`origin/main`。不向`upstream`推送，是否发PR另行决定。
