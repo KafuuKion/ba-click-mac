@@ -203,3 +203,9 @@
 - 二进制复扫：20 个默认色不以 RGB/BGR 三字节、`0xAARRGGBB` LE/BE 四字节或字符串存在，反汇编中也没有对应立即数；默认色在运行时构造。
 - 发现 Paster 工具条第 5 个图标为当前色方块，帮助文档把自定义颜色指向「bigger color button」；语言资源有「Click or drag the color buttons to customize the palette.」，色板自定义交互待验证。
 - 下一步和回退方案已写入 `snipaste/README.md` 的「2026-12-07 追加实验」「下一步」两节。
+
+### Snipaste 色板编辑器定位（同日）
+
+- 在二进制里找到免费版環境設定 → インターフェース → 第三子页的色板编辑器：`group_palette`、`colorBoard`、`pb_applyPalette`、`pb_importPalette`、`pb_exportPalette`，提示文字为「Click or drag the color buttons to customize the palette.」。
+- 代码路径显示 ColorPicker 会读取 `Interface/palette` 的主行并填充 `ColorBoardWidget`；Paster 的 2×10 快速条是另一个控件。
+- 下一步需要一次界面操作：在色板编辑器里把粉色改为 `#FCC1E0` 并 Apply，然后验证文字标注边框。用户已要求暂停一切本机操作，等待许可。
