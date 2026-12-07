@@ -1,0 +1,29 @@
+snipaste/README.md
+  s_fc9fd8e9ec3743::t_7998a356c3e574 12,119-132,136-137
+snipaste/palette-format.md
+  s_faa8a36805e0e3::t_4148ac1a85fcd0 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "d3bcc7ef8b354e7a8d49a1aa550c1446938a12d2",
+  "prompts": {},
+  "sessions": {
+    "s_faa8a36805e0e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a207a0-a74e-7310-b363-bded7d1d222b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    },
+    "s_fc9fd8e9ec3743": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_e6k1n932w68y",
+        "model": "kr-claude-opus-5.5"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
