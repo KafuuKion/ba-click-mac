@@ -1,0 +1,21 @@
+docs/progress.md
+  s_faa8a36805e0e3::t_ca7c6ad30dde2b 206-211
+snipaste/palette-format.md
+  s_faa8a36805e0e3::t_2add1bc518423e 90-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "3f85d17e52dc9cfb2766e9fb1948062340204513",
+  "prompts": {},
+  "sessions": {
+    "s_faa8a36805e0e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a207a0-a74e-7310-b363-bded7d1d222b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
