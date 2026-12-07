@@ -203,7 +203,22 @@
 
 ### Snipaste维护已移出本fork（2026-12-07）
 
-Snipaste热键守护和调色板不属于本fork。已从版本库取消跟踪，仅本机`snipaste/`（gitignore）。曾经混入的提交仍在origin历史里：`a364a267edcdfa0f388069532b1ba449f785bd27`、`d3bcc7ef8b354e7a8d49a1aa550c1446938a12d2`、`3f85d17e52dc9cfb2766e9fb1948062340204513`、`19bba2b7ba6f7aa947bc748037a75c4628d2b927`。当前树不再含这些文件。若要从GitHub历史里也挖除，需要改写历史并force push，本轮未做。BA Click叠层常驻layer 103、`sharingType = .none`，以及`docs/research.md`里对Snipaste检测器的调研，仍是本仓库第2项的内容。
+Snipaste热键守护和调色板不属于本fork。已从版本库取消跟踪，仅本机`snipaste/`（gitignore）。BA Click叠层常驻layer 103、`sharingType = .none`，以及`docs/research.md`里对Snipaste检测器的调研，仍是本仓库第2项的内容。
+
+### 已从fork历史清除snipaste/（2026-12-07）
+
+已用`git filter-repo --invert-paths --path snipaste/ --prune-empty always`从全部历史删除路径`snipaste/`，并用`git push --force-with-lease`推到`origin/main`。没有向`upstream`推送。本机磁盘上的`snipaste/`已从仓库外备份拷回，仍被gitignore。`git log --all -- snipaste`为空。第1/2项和第5至8项的功能提交仍在。
+
+改写前`origin/main`为`3f345d9032324547c751231275e46f5adc8a1f03`。改写前曾含`snipaste/`路径的提交（hash改写后已变，下列为对照）：
+
+| 改写前 | 说明 |
+|---|---|
+| `a364a267edcdfa0f388069532b1ba449f785bd27` | 首次写入`snipaste/` |
+| `d3bcc7ef8b354e7a8d49a1aa550c1446938a12d2` | 调色板复测 |
+| `3f85d17e52dc9cfb2766e9fb1948062340204513` | 色板编辑器 |
+| `19bba2b7ba6f7aa947bc748037a75c4628d2b927` | palette脚本 |
+| `ffc8291` | 文档里写过运维待办 |
+| `3f345d9032324547c751231275e46f5adc8a1f03` | 取消跟踪（改写前HEAD） |
 
 ### 第1、2项已推送到origin（2026-12-07）
 

@@ -49,5 +49,5 @@
 - 测试：`./test.sh` 556项通过，0失败；`./build.sh`通过。`./build-app.sh`本轮未再跑（不启动GUI）。
 - 用户已确认接受常驻103。
 - 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、第5至8项视觉确认。
-- Snipaste热键守护和调色板不属于本fork，只留在本机`snipaste/`（gitignore）。曾经混入的提交仍在origin历史里，当前树不再跟踪。
+- Snipaste热键守护和调色板不属于本fork，只留在本机`snipaste/`（gitignore）。已用filter从历史删除`snipaste/`并force push到origin/main。BA Click对Snipaste检测器/layer 103的调研和实现仍保留。
 - 第1、2项及后续文档已推送到fork的`origin/main`。不向`upstream`推送，是否发PR另行决定。
