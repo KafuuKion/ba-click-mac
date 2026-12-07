@@ -1,0 +1,21 @@
+docs/progress.md
+  s_40f501b31c8455::t_551c0e455542ba 206-221
+PROJECT.md
+  s_40f501b31c8455::t_c008bc9604fc96 52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "275b19d2a05635306a450a96abbc01e3b3ce0dbc",
+  "prompts": {},
+  "sessions": {
+    "s_40f501b31c8455": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c050e975-b458-4d0d-a83a-0355deb0d30a",
+        "model": "headless"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
