@@ -1,0 +1,106 @@
+settings.example.json
+  s_b85db5ec4c2df5::t_3fc713d5e7d150 33
+docs/progress.md
+  s_b85db5ec4c2df5::t_c23e94f4e11743 283
+  s_b85db5ec4c2df5::t_afd7f537c6cd9a 9,11,14-17
+  s_b85db5ec4c2df5::t_2090ab0ddb30cc 300-319
+  s_b85db5ec4c2df5::t_75b60fdae83b06 320
+docs/requirements.md
+  s_b85db5ec4c2df5::t_2094b33e6bb9ed 38
+  s_b85db5ec4c2df5::t_7f25f5276225d8 196
+  s_b85db5ec4c2df5::t_4a7720c97443fa 323-326
+  s_b85db5ec4c2df5::t_0e261f004def60 206-217
+  s_b85db5ec4c2df5::t_f44d4e66875ac8 327-341,343
+Sources/BaClickMac/DisabledApps.swift
+  s_b85db5ec4c2df5::t_8f720d7ae20901 1-92
+Sources/BaClickMac/L10n.swift
+  s_b85db5ec4c2df5::t_8c8511637b2590 211-216
+  s_b85db5ec4c2df5::t_94ec80cdb08b94 132-135,137-140
+  s_b85db5ec4c2df5::t_bb8a8eb9ee5d6a 87
+  s_b85db5ec4c2df5::t_75308ac82397bf 194
+Sources/BaClickMac/SettingsStore.swift
+  s_b85db5ec4c2df5::t_894827757868de 38-40
+  s_b85db5ec4c2df5::t_4344f7b1241d0c 110-127,129,131-132,138,142,144,148-149
+  s_b85db5ec4c2df5::t_d4e5bb54e08195 88,92
+Sources/BaClickMac/FXSettings.swift
+  s_b85db5ec4c2df5::t_d92f8843b51b48 203-205
+  s_b85db5ec4c2df5::t_9aa8ff58e26a50 194
+  s_b85db5ec4c2df5::t_deeee51b2a874e 86-87
+  s_b85db5ec4c2df5::t_08c93968f04a15 170
+  s_b85db5ec4c2df5::t_4c814de481c64a 249
+  s_b85db5ec4c2df5::t_22eaa7b76a15ed 40
+  s_b85db5ec4c2df5::t_54cf2e1f466af2 126
+Sources/BaClickMac/SettingsPanel.swift
+  s_b85db5ec4c2df5::t_9c94a0eb753633 652-670
+  s_b85db5ec4c2df5::t_c4253fcd63c185 74,77
+  s_b85db5ec4c2df5::t_30d9ab610913f2 48-49
+  s_b85db5ec4c2df5::t_c2fd8ecde50a49 58
+  s_b85db5ec4c2df5::t_e24a2376646eca 258-349,351,353-361,363,366,368,370-471,476-499
+  s_b85db5ec4c2df5::t_c31991657e97ff 528-530
+  s_b85db5ec4c2df5::t_9ac4a76ff9cf97 89,94
+build.sh
+  s_b85db5ec4c2df5::t_1230cc7ebb236d 21
+PROJECT.md
+  s_b85db5ec4c2df5::t_bf206bae2bf496 47-48,50,54-55
+  s_b85db5ec4c2df5::t_320271ff8bd04c 49
+Tests/main.swift
+  s_b85db5ec4c2df5::t_5ebf1067f995bd 895,898-899
+  s_b85db5ec4c2df5::t_bb632fed166e65 773-778
+  s_b85db5ec4c2df5::t_faac6ed97ae94f 320-321
+  s_b85db5ec4c2df5::t_6824bbb2ea9584 906-909
+  s_b85db5ec4c2df5::t_447e15acae1f2d 928-983
+  s_b85db5ec4c2df5::t_70ebcf1189f1bd 245-252
+  s_b85db5ec4c2df5::t_60362732f8a37a 132-136
+  s_b85db5ec4c2df5::t_bc7ff108c21966 726-727,733-735,741-742
+  s_b85db5ec4c2df5::t_1afc1f430989ae 990
+README.md
+  s_b85db5ec4c2df5::t_e7f8002b94fec2 96,98
+  s_b85db5ec4c2df5::t_9c908f39fae2cf 136,138
+  s_b85db5ec4c2df5::t_89a0cdc707dee9 331-333
+  s_b85db5ec4c2df5::t_a289ad2065dde7 315,317
+  s_b85db5ec4c2df5::t_548da82e38cd85 356
+CHANGELOG.md
+  s_b85db5ec4c2df5::t_60e3468ded76c3 9-25
+Sources/BaClickMac/EffectColor.swift
+  s_b85db5ec4c2df5::t_a5d12b706a0167 12-13,16-20,22-30
+  s_b85db5ec4c2df5::t_ff44829f8f98ab 50-51,55,57
+Sources/BaClickMac/AppInfo.swift
+  s_b85db5ec4c2df5::t_e679def6a8f587 11-13,16
+Sources/BaClickMac/Shaders.swift
+  s_b85db5ec4c2df5::t_ab4b3bd76b69ab 322-323,325-326
+  s_b85db5ec4c2df5::t_8dae7c3dc07dbf 169
+  s_b85db5ec4c2df5::t_e308df8d7fd721 191
+  s_b85db5ec4c2df5::t_c6b16bc45462ae 336-337
+  s_b85db5ec4c2df5::t_63233483b29610 155
+  s_b85db5ec4c2df5::t_8c0e0aabb3548f 92
+  s_b85db5ec4c2df5::t_d65cf61d454ff3 110
+Sources/BaClickMac/UpdateManager.swift
+  s_b85db5ec4c2df5::t_21545edad0de59 389
+  s_b85db5ec4c2df5::t_57451c9669e861 357
+  s_b85db5ec4c2df5::t_e045ac74f27505 369
+Sources/BaClickMac/AppDelegate.swift
+  s_b85db5ec4c2df5::t_c675e93d052e8d 196-211
+  s_b85db5ec4c2df5::t_1537835f940c8e 171
+  s_b85db5ec4c2df5::t_bedaaaa2361dc9 569,571-573
+  s_b85db5ec4c2df5::t_fc9ad1c1010353 589,597-601,603-609
+  s_b85db5ec4c2df5::t_0244ef45e26c72 780
+  s_b85db5ec4c2df5::t_6d976333631daa 284
+  s_b85db5ec4c2df5::t_8ed597a4a08fb7 496
+  s_b85db5ec4c2df5::t_31032963185d8b 62-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "c6d62112aa58f8ab09139040378925364a8f4913",
+  "prompts": {},
+  "sessions": {
+    "s_b85db5ec4c2df5": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c2fa2f03-eadf-49a2-a47e-b43cf2405594",
+        "model": "headless"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
