@@ -251,3 +251,10 @@
 - `clickScaleBinding()`仍同时写`diskScale`/`ringScale`/`shardScale`，但不写`triangleScale`，两者独立。
 - 第6项每个SVG的尺寸百分比将以`triangleScale = 1.0`为100%基准。
 - 未启动GUI。视觉确认见本文件开头清单第6条。
+
+### 第8项：尾迹外发光白底不变暗（2026-12-07）
+
+- 原因：不是缺additive pass。halo把深蓝写成非0 alpha后，窗口src-over到白底会压暗。分析见`docs/research.md`第7节。
+- 改动：`bloom_add_fragment`返回alpha 0；additive管线alpha为`Zero/One`，不抬窗口alpha。无新pass、无屏幕录制。
+- 单元测试覆盖：旧src-over会压暗白色、新alpha 0不会、黑底上仍有光、shader源码含`float4(n * a, 0.0)`。
+- 未启动GUI。白底/深色底观感和帧率见本文件开头清单第7条。

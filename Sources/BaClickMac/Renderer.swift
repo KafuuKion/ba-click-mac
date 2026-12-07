@@ -969,7 +969,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     /// Pipeline that adds bloom light on top of the existing frame without
-    /// changing the window alpha.
+    /// changing the window alpha. RGB is additive; alpha keeps the sharp core
+    /// so WindowServer does not src-over a dark halo onto light desktops.
     private static func makeAdditivePipeline(
         device: MTLDevice,
         vertexFunction: MTLFunction,
@@ -986,9 +987,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         attachment.rgbBlendOperation = .add
         attachment.alphaBlendOperation = .add
         attachment.sourceRGBBlendFactor = .one
-        attachment.sourceAlphaBlendFactor = .one
         attachment.destinationRGBBlendFactor = .one
-        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        attachment.sourceAlphaBlendFactor = .zero
+        attachment.destinationAlphaBlendFactor = .one
 
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }

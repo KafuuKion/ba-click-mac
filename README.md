@@ -17,7 +17,7 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 | Overlay | Transparent click-through overlays on all attached screens; never steals focus | 所有屏幕透明可穿透覆盖层；从不抢占焦点 |
 | Click effect | Center disk → two arcs (弧光) from random sides spread/converge → disk fades → arcs shrink; flying shards | 中心圆盘 → 随机两侧弧光相向扩散/汇聚 → 圆盘消失 → 弧光收缩；飞散碎片 |
 | Trail | Cursor trail with width taper (tail thins, color stays constant) | 鼠标光迹，尾部收细（颜色不变） |
-| Glow | Ported original `MXFinalBloom` (multi-level pyramid, prefilter → downsample → upsample → additive) | 移植原版 `MXFinalBloom`（多级金字塔：预过滤 → 降采样 → 升采样 → 叠加） |
+| Glow | Ported original `MXFinalBloom` (multi-level pyramid, prefilter → downsample → upsample → additive). The halo is composited with alpha 0 so a light desktop is not darkened. | 移植原版`MXFinalBloom`（多级金字塔：预过滤→降采样→升采样→叠加）。外发光以alpha 0加色合成，浅色桌面不会被压暗。 |
 | Fullscreen | NSPanel (`fullScreenAuxiliary`) is carried into fullscreen apps' Spaces automatically — works over QQ / Chrome fullscreen video | NSPanel（`fullScreenAuxiliary`）自动进入全屏应用的 Space —— QQ / Chrome 全屏视频下均正常 |
 | Live tuning | The panel applies changes live (persisted to `settings.json`); the file itself is read at launch, partial files allowed | 面板实时调参（防抖写入 `settings.json`）；配置文件本身在启动时读取，允许只写要改的键 |
 | Power saving | Stops rendering when idle; no GPU work behind hidden fullscreen (`showInFullscreen=false`) | 闲置时停止渲染；隐藏全屏时不产生 GPU 开销（`showInFullscreen=false`） |

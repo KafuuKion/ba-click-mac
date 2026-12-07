@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Metal shader source compiled at runtime so the Swift Package Manager build
 /// does not depend on Xcode's Metal library packaging.
@@ -308,8 +309,27 @@ enum ShaderSource {
         float3 n = e / lum;
         float3 lightCyan = float3(0.6, 0.9, 1.0);
         n = mix(n, lightCyan, 0.45);
-        // Premultiplied light color: visible contribution is n * a.
-        return float4(n * a, a);
+        // Premultiplied light, alpha 0: WindowServer then does desktop+rgb
+        // instead of src-over. Src-over of a deep-blue halo (n < 1) darkens
+        // white desktops; additive-with-zero-alpha does not. Matches
+        // BloomComposite.haloOverlay in Swift.
+        return float4(n * a, 0.0);
     }
     """
+}
+
+/// CPU-side copy of the bloom overlay pixel so tests can check compositing
+/// without starting the GUI. The Metal `bloom_add_fragment` must stay in sync.
+enum BloomComposite {
+    /// Bloom halo written into the transparent overlay.
+    /// Alpha is 0 so the window composites as additive light.
+    static func haloOverlay(normalizedEnergy n: SIMD3<Float>, coverage a: Float) -> SIMD4<Float> {
+        let rgb = n * max(a, 0)
+        return SIMD4(rgb.x, rgb.y, rgb.z, 0)
+    }
+
+    /// Opaque desktop under a premultiplied overlay sample (WindowServer src-over).
+    static func over(desktop: SIMD3<Float>, overlay: SIMD4<Float>) -> SIMD3<Float> {
+        SIMD3(overlay.x, overlay.y, overlay.z) + desktop * (1 - overlay.w)
+    }
 }

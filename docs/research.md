@@ -236,3 +236,40 @@ Snipaste 自己的窗口层级：
 - 隐藏截图 UI 的第一次命中测试仍可能有时间窗口：`screencapture` 的 shield 先出现，`screencaptureui` 的 layer-1499 窗口随后才出现。当前实现已经把「CLI shield 存在且 UI 进程在运行」作为活动条件，但叠层真正移出窗口栈还要经过窗口服务器合成，实测从 shield 出现到叠层消失约 0.38 秒。上一轮用户实测 `⌘⇧4` + 空格可以正常选窗口；如果后续发现第一次悬停仍会选中叠层，需要再提前检测，或在快捷键层面预判。
 - Snipaste 的窗口识别用「叠层常驻 layer 103」解决。副作用是 layer 103 高于菜单栏（24）和 Dock（20），特效会显示在它们之上。由于 Snipaste 的跳过阈值是 103，不存在「高于 Snipper 的 102、又低于菜单栏」的层级，只能接受这个副作用，或在 Snipaste 截图时隐藏叠层。
 - 不采用修改 Snipaste 二进制的方案：用户已授权，但常驻 layer 103 不需要修改第三方应用，升级 Snipaste 也不会失效。
+
+## 7. 第8项：尾迹外发光在白底上变暗
+
+### 7.1 现有管线（改之前）
+
+- 叠层是透明`NSPanel`，`MTKView.colorPixelFormat = .bgra8Unorm`，清成`(0,0,0,0)`。窗口服务器用预乘alpha的src-over把叠层合成到桌面：`out = overlay.rgb + desktop * (1 - overlay.a)`。
+- 锐利核心（圆盘/弧光/尾迹/三角）画在窗口上，输出预乘颜色和覆盖alpha。
+- 辉光：HDR场景纹理 → MXFinalBloom预过滤/金字塔 → `bloom_add_fragment`叠回窗口。
+- `bloom_add_fragment`把能量归一化成`n`，再混45%亮青，返回`float4(n * a, a)`。
+- `makeAdditivePipeline`的RGB是`One + One`（叠加），但alpha是`One + OneMinusSourceAlpha`，会把窗口alpha抬高。
+
+### 7.2 为什么白底会变深
+
+shader已经是additive，问题不在金字塔成本，而在窗口合成。
+
+外发光是深蓝/青，`n`的分量小于1。halo像素`rgb = n*a`、`alpha = a`盖到白色桌面：
+
+`out = n*a + 1*(1-a) = 1 - a*(1-n)`
+
+`n < 1`时`out < 1`，白底被压暗，看起来像一层脏的深蓝雾，而不是发光。深色桌面上`desktop≈0`，`out≈n*a`，仍然像发光，所以只在浅色背景上明显。
+
+预过滤阈值（默认`bloomThreshold = 1.0`）只决定哪些HDR能量进金字塔，不改变合成公式。没有引入屏幕录制，因此shader拿不到桌面颜色，无法在GPU里做真正的screen混合。
+
+### 7.3 采用的最低成本改法
+
+不增加pass、不读屏幕。
+
+1. `bloom_add_fragment`改为`return float4(n * a, 0.0)`。
+2. additive管线的alpha改为`source=Zero, dest=One`，窗口alpha保持锐利核心的值。
+
+halo像素于是`rgb = n*a`、`alpha = 0`，窗口服务器变成`out = n*a + desktop`，白底变亮而不是变暗，深色底仍然加光。CPU侧`BloomComposite`用同一公式做单元测试。
+
+### 7.4 未在本机验证的部分
+
+- 没有启动GUI，白底/深色底的观感待用户许可后看。
+- 没有测帧率。改的是blend factor和一句shader返回，没有多pass，预期GPU成本不变。
+- 推测：部分合成器可能把`rgb > alpha`的预乘像素裁掉，若裁掉则halo会变淡或消失。若本机验证时halo消失，再考虑把`n`推近白色并恢复非0 alpha，或评估别的路径。当前没有证据表明macOS WindowServer会这样裁。

@@ -715,8 +715,33 @@ func testFXSettings() {
     expect(FXSettings.persistURL() == expectedCwdURL, "persistURL prefers existing cwd file")
 }
 
+func testBloomCompositeDoesNotDarkenWhite() {
+    let n = SIMD3<Float>(0.15, 0.25, 0.55)
+    let coverage: Float = 0.4
+    let white = SIMD3<Float>(repeating: 1)
+    let black = SIMD3<Float>(repeating: 0)
+
+    let legacy = SIMD4(n * coverage, coverage)
+    let halo = BloomComposite.haloOverlay(normalizedEnergy: n, coverage: coverage)
+    expect(approx(halo.w, 0), "bloom halo writes alpha 0")
+    expect(approx(halo.x, n.x * coverage) && approx(halo.y, n.y * coverage) && approx(halo.z, n.z * coverage), "halo rgb is premultiplied energy")
+
+    let legacyOverWhite = BloomComposite.over(desktop: white, overlay: legacy)
+    expect(legacyOverWhite.x < 1 && legacyOverWhite.y < 1, "legacy src-over halo darkens white")
+
+    let additiveOverWhite = BloomComposite.over(desktop: white, overlay: halo)
+    expect(additiveOverWhite.x >= 1 && additiveOverWhite.y >= 1 && additiveOverWhite.z >= 1, "zero-alpha halo does not darken white")
+    expect(additiveOverWhite.x > 1 || additiveOverWhite.z > 1, "zero-alpha halo adds light on white")
+
+    let additiveOverBlack = BloomComposite.over(desktop: black, overlay: halo)
+    expect(additiveOverBlack.z > 0, "zero-alpha halo still visible on black")
+
+    expect(ShaderSource.source.contains("float4(n * a, 0.0)"), "bloom_add_fragment returns alpha 0")
+}
+
 testBAEval()
 testParticleSystem()
+testBloomCompositeDoesNotDarkenWhite()
 testTrailAnchorStale()
 testFXSettings()
 testL10n()
