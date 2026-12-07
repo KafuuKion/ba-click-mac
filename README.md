@@ -258,9 +258,9 @@ Every runtime setting touches the same places — keep them in sync:
 
 ## How it works / 工作原理
 
-- **Persistent per-screen `NSPanel`s** — each attached display gets a borderless, non-activating overlay panel with `level = .floating`, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`, and `ignoresMouseEvents = true`. Per-screen panels avoid macOS/Spaces edge cases where one giant transparent window does not render on every display.
+- **Persistent per-screen `NSPanel`s** — each attached display gets a borderless, non-activating overlay panel with `level = 103` (above Snipaste's skip threshold; also above the menu bar and Dock), `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`, and `ignoresMouseEvents = true`. Per-screen panels avoid macOS/Spaces edge cases where one giant transparent window does not render on every display.
   
-  **每屏常驻 `NSPanel`**——每个已连接显示器都有一个无边框、非激活覆盖层，`level = .floating`、`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`、`ignoresMouseEvents = true`。每屏独立面板可避开 macOS/Spaces 下单个超大透明窗口无法在所有显示器渲染的边缘情况。
+  **每屏常驻 `NSPanel`**：每个已连接显示器都有一个无边框、非激活覆盖层，`level = 103`（高于Snipaste跳过阈值，也高于菜单栏和Dock）、`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`、`ignoresMouseEvents = true`。每屏独立面板可避开macOS/Spaces下单个超大透明窗口无法在所有显示器渲染的边缘情况。
 
 - **Manual vsync-synced render loop** — the MTKView's internal display link randomly stalls after Space/fullscreen transitions (the effect appeared "sometimes dead"), so we keep `isPaused = true` and drive `MTKView.draw()` ourselves via a `CADisplayLink` (vsync-synced). The trail samples the live mouse position every frame, so it stays smooth even when the OS coalesces mouse-moved events. An App Nap activity (`beginActivity(.userInitiated)`) keeps the background app's driver alive, and a watchdog rebuilds the driver if the tick loop goes silent.
   

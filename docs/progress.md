@@ -2,6 +2,19 @@
 
 按时间顺序追加。只记录已经发生的事实和明确的状态。
 
+## 待用户许可的本机操作
+
+以下事项会占用屏幕、抢焦点或改本机运行时配置。集中列在这里，等许可后一次做完。仓库内不要自行执行。
+
+1. 用`⌘⇧4`加空格点选一个普通应用窗口，确认系统窗口截图能保存，选中的不是BA Click叠层。
+2. 用Snipaste做一次区域截图，确认画面不含点击特效和拖尾。
+3. 下次登录后执行`$HOME/Library/Application Support/SnipasteHotkeyGuard/guard.sh --check`，确认输出为`registered`，并查看`~/Library/Logs/SnipasteHotkeyGuard.log`没有多余重启。
+4. Snipaste色板：打开環境設定→インターフェース→第三子页，把粉色改为`#FCC1E0`并Apply。退出Snipaste后确认`~/.snipaste/config.ini`写出`[Interface] palette`，备份该值。做一次文字标注，确认自动边框仍然可见。Paster快速条可能仍是默认色，以完整色板为准。
+5. 第5项视觉确认：把「点击效果大小」滑到最低，确认圆盘、弧光、碎片约为原先最小尺寸的20%，上限看起来不变。
+6. 第7项视觉确认：拖「三角粒子大小」，确认只改变碎片/三角，圆盘和弧光不变；与「点击效果大小」叠加符合预期。
+7. 第8项视觉确认：白底（浅色网页或空白文档）上拖尾外发光不再把背景压暗；深色背景上发光仍然可见。无法在不启动GUI时测帧率，本机同时看一下是否明显掉帧。
+8. 第6项视觉确认：在设置面板导入若干SVG，确认替换三角粒子（不是叠加）、启用/禁用、概率、尺寸百分比生效；全部禁用后回退三角。
+
 ## 2026-12-06
 
 ### 仓库与工程状态
@@ -208,4 +221,11 @@
 
 - 在二进制里找到免费版環境設定 → インターフェース → 第三子页的色板编辑器：`group_palette`、`colorBoard`、`pb_applyPalette`、`pb_importPalette`、`pb_exportPalette`，提示文字为「Click or drag the color buttons to customize the palette.」。
 - 代码路径显示 ColorPicker 会读取 `Interface/palette` 的主行并填充 `ColorBoardWidget`；Paster 的 2×10 快速条是另一个控件。
-- 下一步需要一次界面操作：在色板编辑器里把粉色改为 `#FCC1E0` 并 Apply，然后验证文字标注边框。用户已要求暂停一切本机操作，等待许可。
+- 下一步需要一次界面操作：在色板编辑器里把粉色改为 `#FCC1E0` 并 Apply，然后验证文字标注边框。已记入本文件开头的「待用户许可的本机操作」。
+
+### 第1、2项已推送到origin（2026-12-07）
+
+- `git push origin HEAD`：`3f3a502..3f85d17`，`main`与`origin/main`同步。
+- 包含第1、2项实现与验证，以及2026-12-07需求记录和Snipaste维护文档。没有向`upstream`推送，没有开PR。
+- 第1、2项不重做。常驻layer103已由用户确认，本轮保持。
+- 第5至8项的待确认问题按「不等确认」的默认决策执行，见`docs/requirements.md` D9。实现顺序：5→7→8→6。
