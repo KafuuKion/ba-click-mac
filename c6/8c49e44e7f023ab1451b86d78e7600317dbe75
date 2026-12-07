@@ -1,0 +1,50 @@
+Sources/BaClickMac/SettingsPanel.swift
+  s_40f501b31c8455::t_4b05215d9dc994 57
+docs/requirements.md
+  s_40f501b31c8455::t_205968173a7e0f 200
+Sources/BaClickMac/L10n.swift
+  s_40f501b31c8455::t_d5aa8f5651fe75 66
+  s_40f501b31c8455::t_fc6dcae1a84367 145
+settings.example.json
+  s_40f501b31c8455::t_bda2a739c36f91 23
+Sources/BaClickMac/Renderer.swift
+  s_40f501b31c8455::t_730eecc3551513 579-583
+Sources/BaClickMac/ParticleSystem.swift
+  s_40f501b31c8455::t_9852e4488dd11e 62-67
+PROJECT.md
+  s_40f501b31c8455::t_afdbb41fecf894 49
+  s_40f501b31c8455::t_7accdc6f49d43a 50
+CHANGELOG.md
+  s_40f501b31c8455::t_b9881ce801e520 11
+README.md
+  s_40f501b31c8455::t_bd4af2d0368351 223
+docs/progress.md
+  s_40f501b31c8455::t_69b638256feebe 246-253
+Sources/BaClickMac/FXSettings.swift
+  s_40f501b31c8455::t_1a644e885b0acd 84
+  s_40f501b31c8455::t_be1d295b43fee4 44-48
+  s_40f501b31c8455::t_853f99cee71a4e 114
+  s_40f501b31c8455::t_00a8e0d4d7ac76 150
+  s_40f501b31c8455::t_1fa9eed737a781 164
+Tests/main.swift
+  s_40f501b31c8455::t_13ab9acb0dc562 105-109
+  s_40f501b31c8455::t_d9bb2778333cde 634-636
+  s_40f501b31c8455::t_6b14cdb4388053 179-184
+  s_40f501b31c8455::t_dc9240edc29122 699-708
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "c68c49e44e7f023ab1451b86d78e7600317dbe75",
+  "prompts": {},
+  "sessions": {
+    "s_40f501b31c8455": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c050e975-b458-4d0d-a83a-0355deb0d30a",
+        "model": "headless"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
