@@ -21,6 +21,68 @@ struct TexturedVertex {
     }
 }
 
+/// Builds a continuous trail ribbon. Adjacent segments share a mitered
+/// joint so the strip does not split at corners; extra hue-gradient slices
+/// reuse that joint instead of opening a new gap.
+enum TrailRibbonGeometry {
+    /// Floor in view points. A quad thinner than ~1pt is rasterized as
+    /// disconnected pixels, which is the dying-tail "dotted line".
+    static let minHalfWidth: Float = 1.0
+
+    static func sideNormal(_ tangent: SIMD2<Float>) -> SIMD2<Float> {
+        SIMD2(-tangent.y, tangent.x)
+    }
+
+    static func segmentTangent(from: SIMD2<Float>, to: SIMD2<Float>) -> SIMD2<Float>? {
+        let delta = to - from
+        let length = simd_length(delta)
+        guard length > 0.0001 else { return nil }
+        return delta / length
+    }
+
+    /// Offset direction that keeps ribbon width at a vertex. Incoming and
+    /// outgoing tangents must be unit length. Sharp turns clamp the miter
+    /// so the joint cannot invert into a hole.
+    static let miterLimit: Float = 2
+
+    static func miterOffset(incoming: SIMD2<Float>, outgoing: SIMD2<Float>) -> SIMD2<Float> {
+        let n0 = sideNormal(incoming)
+        let n1 = sideNormal(outgoing)
+        var merged = n0 + n1
+        let length = simd_length(merged)
+        if length < 0.0001 {
+            return n0
+        }
+        merged /= length
+        let keep = simd_dot(merged, n0)
+        if abs(keep) < 1 / miterLimit {
+            return n0
+        }
+        let miter = merged / keep
+        let miterLength = simd_length(miter)
+        if miterLength > miterLimit {
+            return miter * (miterLimit / miterLength)
+        }
+        return miter
+    }
+
+    /// Width in view points after age taper. Never collapse below
+    /// `minHalfWidth` while the point is still alive; expiry is alpha, not
+    /// a sub-pixel needle.
+    static func scaledHalfWidth(ageFade: Float, halfWidth: Float) -> Float {
+        guard ageFade > 0 else { return 0 }
+        return max(halfWidth * ageFade, minHalfWidth)
+    }
+
+    /// Extra slices along a long segment so a fading needle quad still
+    /// rasterizes as a ribbon instead of two endpoint dots.
+    static func sliceCount(length: Float, hueSteps: Int, halfWidth: Float) -> Int {
+        let spacing = max(halfWidth * 4, 8)
+        let lengthSteps = max(1, Int(ceil(Double(length / max(spacing, 0.0001)))))
+        return max(max(1, hueSteps), lengthSteps)
+    }
+}
+
 struct RingVertex {
     var a: SIMD4<Float> // position.xy
     var b: SIMD4<Float> // uv.xy
@@ -315,6 +377,18 @@ final class Renderer: NSObject, MTKViewDelegate {
         particleSystem.diskPalette = settings.diskPalette
         particleSystem.ringColorMode = settings.ringColorMode
         particleSystem.ringPalette = settings.ringPalette
+        particleSystem.trailHueSaturation = settings.trailHueSaturation
+        particleSystem.trailHueValue = settings.trailHueValue
+        particleSystem.trailHueStride = settings.trailHueStride
+        particleSystem.glowHueSaturation = settings.glowHueSaturation
+        particleSystem.glowHueValue = settings.glowHueValue
+        particleSystem.glowHueStride = settings.glowHueStride
+        particleSystem.diskHueSaturation = settings.diskHueSaturation
+        particleSystem.diskHueValue = settings.diskHueValue
+        particleSystem.ringHueSaturation = settings.ringHueSaturation
+        particleSystem.ringHueValue = settings.ringHueValue
+        particleSystem.particleHueSaturation = settings.particleHueSaturation
+        particleSystem.particleHueValue = settings.particleHueValue
         particleSystem.diskLifetimeMs = Double(settings.diskLifetimeMs)
         particleSystem.ringLifetimeMs = Double(settings.ringLifetimeMs)
         particleSystem.clickShardLifetimeMs = Double(settings.clickShardLifetimeMs)
@@ -764,6 +838,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
+    private struct TrailSlice {
+        var left: SIMD2<Float>
+        var right: SIMD2<Float>
+        var center: SIMD2<Float>
+        var tangent: SIMD2<Float>
+        var color: SIMD3<Float>
+        var u: Float
+        var alpha: Float
+    }
+
     private func appendTrail(to vertices: inout [TexturedVertex], now: Double, source: TrailRibbonSource) {
         let points = particleSystem.trail
         guard points.count >= 2 else { return }
@@ -781,112 +865,130 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
 
         let halfWidth = BAEffect.trail.width * settings.trailScale * scale * 0.5
+        var fades: [Float] = []
+        var colors: [SIMD3<Float>] = []
+        fades.reserveCapacity(points.count)
+        colors.reserveCapacity(points.count)
+        for point in points {
+            let age = max(0, min(1, (now - point.time) / lifetime))
+            fades.append(max(Float(1 - age), 0))
+            colors.append(trailBytes(age01: Float(age), tint: style.tintAt(point), style: style))
+        }
 
-        for i in 1..<points.count {
-            let from = points[i - 1]
-            let to = points[i]
-            let delta = to.position - from.position
-            let length = simd_length(delta)
-            guard length > 0.0001 else { continue }
-
-            let tangent = delta / length
-            let normal = SIMD2(-tangent.y, tangent.x)
-
-            // Width tapers with age so the tail narrows and fades by shape,
-            // not by becoming transparent (which mixes with the background).
-            let fromAge = max(0, min(1, (now - from.time) / lifetime))
-            let toAge = max(0, min(1, (now - to.time) / lifetime))
-            let fromWidthFade = max(Float(1 - fromAge), 0)
-            let toWidthFade = max(Float(1 - toAge), 0)
-            if fromWidthFade < 0.02 && toWidthFade < 0.02 { continue }
-
-            let fromProgress = distances[i - 1] / totalLength
-            let toProgress = distances[i] / totalLength
-            let fromBytes = trailBytes(age01: Float(fromAge), tint: style.tintAt(from), style: style)
-            let toBytes = trailBytes(age01: Float(toAge), tint: style.tintAt(to), style: style)
-            let steps = EffectColoring.isRandomHueMode(style.mode)
-                ? EffectColoring.hueGradientSteps(fromBytes, toBytes)
-                : 1
-
-            for step in 0..<steps {
-                let t0 = Float(step) / Float(steps)
-                let t1 = Float(step + 1) / Float(steps)
-                let p0 = from.position + delta * t0
-                let p1 = from.position + delta * t1
-                let fade0 = fromWidthFade + (toWidthFade - fromWidthFade) * t0
-                let fade1 = fromWidthFade + (toWidthFade - fromWidthFade) * t1
-                let offset0 = normal * halfWidth * fade0
-                let offset1 = normal * halfWidth * fade1
-                let u0 = 1 - (fromProgress + (toProgress - fromProgress) * t0)
-                let u1 = 1 - (fromProgress + (toProgress - fromProgress) * t1)
-                let c0 = ribbonSegmentColor(from: fromBytes, to: toBytes, t: t0, hueInterpolate: steps > 1)
-                let c1 = ribbonSegmentColor(from: fromBytes, to: toBytes, t: t1, hueInterpolate: steps > 1)
-                let m0 = Renderer.linearEnergy(c0, intensity: Renderer.trailMaterialIntensity)
-                let m1 = Renderer.linearEnergy(c1, intensity: Renderer.trailMaterialIntensity)
-                let v0 = TexturedVertex(position: p0 + offset0, uv: SIMD2(u0, 1), color: m0, particleAlpha: 1, coverageFactor: 1)
-                let v1 = TexturedVertex(position: p1 + offset1, uv: SIMD2(u1, 1), color: m1, particleAlpha: 1, coverageFactor: 1)
-                let v2 = TexturedVertex(position: p1 - offset1, uv: SIMD2(u1, 0), color: m1, particleAlpha: 1, coverageFactor: 1)
-                let v3 = TexturedVertex(position: p0 - offset0, uv: SIMD2(u0, 0), color: m0, particleAlpha: 1, coverageFactor: 1)
-                vertices.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+        var offsets = [SIMD2<Float>](repeating: .zero, count: points.count)
+        for i in points.indices {
+            let incoming = i > 0
+                ? TrailRibbonGeometry.segmentTangent(from: points[i - 1].position, to: points[i].position)
+                : nil
+            let outgoing = i + 1 < points.count
+                ? TrailRibbonGeometry.segmentTangent(from: points[i].position, to: points[i + 1].position)
+                : nil
+            if let incoming, let outgoing {
+                offsets[i] = TrailRibbonGeometry.miterOffset(incoming: incoming, outgoing: outgoing)
+            } else if let incoming {
+                offsets[i] = TrailRibbonGeometry.sideNormal(incoming)
+            } else if let outgoing {
+                offsets[i] = TrailRibbonGeometry.sideNormal(outgoing)
             }
         }
 
-        // Pointed caps at both ends (original numCapVertices=1) so the trail
-        // head is rounded/pointed instead of a flat square cut.
-        appendTrailCap(
-            points: points,
-            distances: distances,
-            totalLength: totalLength,
-            halfWidth: halfWidth,
-            now: now,
-            atEnd: true,
-            style: style,
-            to: &vertices
-        )
-        appendTrailCap(
-            points: points,
-            distances: distances,
-            totalLength: totalLength,
-            halfWidth: halfWidth,
-            now: now,
-            atEnd: false,
-            style: style,
-            to: &vertices
-        )
+        var slices: [TrailSlice] = []
+        var needAnchor = true
+        for i in 1..<points.count {
+            let length = simd_distance(points[i - 1].position, points[i].position)
+            guard length > 0.0001 else { continue }
+
+            let hueSteps = EffectColoring.isRandomHueMode(style.mode)
+                ? EffectColoring.hueGradientSteps(colors[i - 1], colors[i])
+                : 1
+            let steps = TrailRibbonGeometry.sliceCount(
+                length: length,
+                hueSteps: hueSteps,
+                halfWidth: halfWidth
+            )
+            let startStep = needAnchor ? 0 : 1
+            for step in startStep...steps {
+                let t = Float(step) / Float(steps)
+                slices.append(
+                    trailSlice(
+                        fromIndex: i - 1,
+                        toIndex: i,
+                        t: t,
+                        points: points,
+                        distances: distances,
+                        totalLength: totalLength,
+                        fades: fades,
+                        colors: colors,
+                        offsets: offsets,
+                        halfWidth: halfWidth,
+                        hueInterpolate: hueSteps > 1
+                    )
+                )
+            }
+            needAnchor = false
+        }
+        guard slices.count >= 2 else { return }
+
+        for s in 1..<slices.count {
+            let a = slices[s - 1]
+            let b = slices[s]
+            let v0 = TexturedVertex(position: a.left, uv: SIMD2(a.u, 1), color: a.color, particleAlpha: a.alpha, coverageFactor: 1)
+            let v1 = TexturedVertex(position: b.left, uv: SIMD2(b.u, 1), color: b.color, particleAlpha: b.alpha, coverageFactor: 1)
+            let v2 = TexturedVertex(position: b.right, uv: SIMD2(b.u, 0), color: b.color, particleAlpha: b.alpha, coverageFactor: 1)
+            let v3 = TexturedVertex(position: a.right, uv: SIMD2(a.u, 0), color: a.color, particleAlpha: a.alpha, coverageFactor: 1)
+            vertices.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+        }
+
+        appendTrailCap(slice: slices[slices.count - 1], pointingForward: true, to: &vertices)
+        appendTrailCap(slice: slices[0], pointingForward: false, to: &vertices)
     }
 
-    private func appendTrailCap(
+    private func trailSlice(
+        fromIndex: Int,
+        toIndex: Int,
+        t: Float,
         points: [TrailPoint],
         distances: [Float],
         totalLength: Float,
+        fades: [Float],
+        colors: [SIMD3<Float>],
+        offsets: [SIMD2<Float>],
         halfWidth: Float,
-        now: Double,
-        atEnd: Bool,
-        style: TrailRibbonStyle,
-        to vertices: inout [TexturedVertex]
-    ) {
-        let lifetime = BAEffect.trail.lifetimeSec
-        let index = atEnd ? points.count - 1 : 0
-        let point = points[index]
-        let neighbor = atEnd ? points[index - 1] : points[index + 1]
-        let direction = simd_normalize(point.position - neighbor.position)
-        let normal = SIMD2(-direction.y, direction.x)
+        hueInterpolate: Bool
+    ) -> TrailSlice {
+        let from = points[fromIndex].position
+        let to = points[toIndex].position
+        let fade0 = fades[fromIndex]
+        let fade1 = fades[toIndex]
+        let half0 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade0, halfWidth: halfWidth)
+        let half1 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade1, halfWidth: halfWidth)
+        let left0 = from + offsets[fromIndex] * half0
+        let left1 = to + offsets[toIndex] * half1
+        let right0 = from - offsets[fromIndex] * half0
+        let right1 = to - offsets[toIndex] * half1
+        let tangent = TrailRibbonGeometry.segmentTangent(from: from, to: to) ?? SIMD2(1, 0)
+        let left = left0 + (left1 - left0) * t
+        let right = right0 + (right1 - right0) * t
+        let center = (left + right) * 0.5
+        let progress = (distances[fromIndex] + (distances[toIndex] - distances[fromIndex]) * t) / totalLength
+        let bytes = ribbonSegmentColor(from: colors[fromIndex], to: colors[toIndex], t: t, hueInterpolate: hueInterpolate)
+        return TrailSlice(
+            left: left,
+            right: right,
+            center: center,
+            tangent: tangent,
+            color: Renderer.linearEnergy(bytes, intensity: Renderer.trailMaterialIntensity),
+            u: 1 - progress,
+            alpha: fade0 + (fade1 - fade0) * t
+        )
+    }
 
-        let age = max(0, min(1, (now - point.time) / lifetime))
-        let widthFade = max(Float(1 - age), 0)
-        let offset = normal * halfWidth * widthFade
-        let forward: Float = atEnd ? 1 : -1
-        let left = point.position + offset
-        let right = point.position - offset
-        let tip = point.position + direction * halfWidth * widthFade * forward
-
-        let progress = distances[index] / totalLength
-        let u = 1 - progress
-        let color = trailMaterial(age01: Float(age), tint: style.tintAt(point), style: style)
-
-        let c0 = TexturedVertex(position: left, uv: SIMD2(u, 1), color: color, particleAlpha: 1, coverageFactor: 1)
-        let c1 = TexturedVertex(position: tip, uv: SIMD2(u, 0.5), color: color, particleAlpha: 1, coverageFactor: 1)
-        let c2 = TexturedVertex(position: right, uv: SIMD2(u, 0), color: color, particleAlpha: 1, coverageFactor: 1)
+    private func appendTrailCap(slice: TrailSlice, pointingForward: Bool, to vertices: inout [TexturedVertex]) {
+        let half = simd_length(slice.left - slice.center)
+        let tip = slice.center + slice.tangent * half * (pointingForward ? 1 : -1)
+        let c0 = TexturedVertex(position: slice.left, uv: SIMD2(slice.u, 1), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
+        let c1 = TexturedVertex(position: tip, uv: SIMD2(slice.u, 0.5), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
+        let c2 = TexturedVertex(position: slice.right, uv: SIMD2(slice.u, 0), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
         vertices.append(contentsOf: [c0, c1, c2])
     }
 

@@ -232,8 +232,9 @@ Snipaste 自己的窗口层级：
 
 ### 6.5 对当前实现的影响
 
-- 系统截图 UI 的隐藏方案是必要的，方向正确。当前实现用 20 Hz 窗口轮询检测 layer >= 1498 的 UI agent 窗口；CLI shield 加 UI 进程在运行也算活动，用于提前隐藏。恢复延迟实测约 60 ms。
-- 隐藏截图 UI 的第一次命中测试仍可能有时间窗口：`screencapture` 的 shield 先出现，`screencaptureui` 的 layer-1499 窗口随后才出现。当前实现已经把「CLI shield 存在且 UI 进程在运行」作为活动条件，但叠层真正移出窗口栈还要经过窗口服务器合成，实测从 shield 出现到叠层消失约 0.38 秒。上一轮用户实测 `⌘⇧4` + 空格可以正常选窗口；如果后续发现第一次悬停仍会选中叠层，需要再提前检测，或在快捷键层面预判。
+- 系统截图 UI 的隐藏方案是必要的，方向正确。`orderOut`对选择器是异步的，先前从 shield 出现到叠层离开窗口栈约 0.38 秒，窗口选择器仍会命中 layer 103。
+- `1.7.3`改为：扫描`screencapture`进程名作为早信号（类似 HyprMac 对 fork 的监听，见 https://github.com/zacharytgray/HyprMac/pull/74 ），并在隐藏时立刻把叠层降到`desktopWindow`层，选择器按层级命中时会落到下方应用。`screencaptureui`刚启动的 0.6 秒也先藏。恢复仍看 layer>24 的截图窗口，不等进程退出。
+- Space/屏幕/前台应用通知在截图期间不得`orderFront`，否则会把已隐藏的叠层抢回 103。
 - Snipaste 的窗口识别用「叠层常驻 layer 103」解决。副作用是 layer 103 高于菜单栏（24）和 Dock（20），特效会显示在它们之上。由于 Snipaste 的跳过阈值是 103，不存在「高于 Snipper 的 102、又低于菜单栏」的层级，只能接受这个副作用，或在 Snipaste 截图时隐藏叠层。
 - 不采用修改 Snipaste 二进制的方案：用户已授权，但常驻 layer 103 不需要修改第三方应用，升级 Snipaste 也不会失效。
 

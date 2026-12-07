@@ -107,6 +107,13 @@ enum L10n {
         "colorModeGradient": ("渐变", "Gradient"),
         "colorModeRandom": ("颜色随机", "Random"),
         "colorModeRandomHue": ("随机色相", "Random Hue"),
+        "hueSaturation": ("饱和度", "Saturation"),
+        "hueValue": ("明度", "Brightness"),
+        "hueStride": ("变色间隔", "Hue Change Interval"),
+        "hueStrideHelp": (
+            "每隔多少个采样点改一次颜色，越大越平缓",
+            "Sample points between hue changes. Higher is smoother"
+        ),
         "colorEntry": ("颜色", "Color"),
         "colorRandomEmpty": ("未添加颜色时使用默认", "No colors added: using the original"),
         "addPaletteColor": ("添加颜色", "Add Color"),
@@ -165,6 +172,9 @@ enum L10n {
         "removeDisabledApp": ("移除", "Remove"),
         "disabledAppsEmpty": ("未添加应用", "No apps listed"),
         "disabledAppsDrop": ("把.app拖到这里", "Drop a .app here"),
+        "sectionGeneral": ("通用", "General"),
+        "sectionAppearance": ("外观", "Appearance"),
+        "sectionUpdates": ("更新", "Updates"),
     ]
 
     /// Japanese strings; a key missing here falls back to English. Kept
@@ -232,6 +242,10 @@ enum L10n {
         "colorModeGradient": "グラデーション",
         "colorModeRandom": "色のランダム",
         "colorModeRandomHue": "ランダム色相",
+        "hueSaturation": "彩度",
+        "hueValue": "明るさ",
+        "hueStride": "色相の間隔",
+        "hueStrideHelp": "何サンプルごとに色相を変えるか。大きいほどなだらか",
         "colorEntry": "色",
         "colorRandomEmpty": "色未追加時は既定色を使います",
         "addPaletteColor": "色を追加",
@@ -259,6 +273,9 @@ enum L10n {
         "removeDisabledApp": "アプリを外す",
         "disabledAppsEmpty": "アプリは未追加です",
         "disabledAppsDrop": ".appをここにドロップ",
+        "sectionGeneral": "一般",
+        "sectionAppearance": "外観",
+        "sectionUpdates": "更新情報",
     ]
 
     /// Localized string for `key` in the resolved language.

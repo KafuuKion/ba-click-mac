@@ -72,10 +72,24 @@ final class ParticleSystem {
     var diskPalette: [WeightedColor] = []
     var ringColorMode: String = TrailColorMode.original.rawValue
     var ringPalette: [WeightedColor] = []
+    var trailHueSaturation: Float = EffectColoring.defaultHueSaturation
+    var trailHueValue: Float = EffectColoring.defaultHueValue
+    var trailHueStride: Float = Float(EffectColoring.defaultHueStride)
+    var glowHueSaturation: Float = EffectColoring.defaultHueSaturation
+    var glowHueValue: Float = EffectColoring.defaultHueValue
+    var glowHueStride: Float = Float(EffectColoring.defaultHueStride)
+    var diskHueSaturation: Float = EffectColoring.defaultHueSaturation
+    var diskHueValue: Float = EffectColoring.defaultHueValue
+    var ringHueSaturation: Float = EffectColoring.defaultHueSaturation
+    var ringHueValue: Float = EffectColoring.defaultHueValue
+    var particleHueSaturation: Float = EffectColoring.defaultHueSaturation
+    var particleHueValue: Float = EffectColoring.defaultHueValue
     /// Latest sampled glow tint (click, or the newest trail point). Bloom overlay
     /// uses it when glow is a uniform solid; sampled glow is stored per point.
     var glowTint: SIMD3<Float>?
     var colorRoll: () -> Float = { Float.random(in: 0..<1) }
+    private var trailHueState = HueStrideState()
+    private var glowHueState = HueStrideState()
     var diskLifetimeMs: Double = Double(BAEffect.disk.lifetimeMs)
     var ringLifetimeMs: Double = Double(BAEffect.rings.lifetimeMs)
     var clickShardLifetimeMs: Double = 650
@@ -108,6 +122,19 @@ final class ParticleSystem {
     /// Matches the trail lifetime — a real segment is never this gapped.
     static let trailAnchorTimeout: Double = 0.3
 
+    /// One mouse sample may span many `minVertexDistance` steps. Cap the
+    /// fill so a 5k-pixel flick cannot explode the ribbon; leftover length
+    /// is still sliced in the renderer.
+    static let maxTrailFillSteps = 48
+
+    /// Vertices to insert for one jump, including the new sample. 0 means
+    /// the jump is shorter than `minDistance` and should be ignored.
+    static func trailFillCount(distance: Float, minDistance: Float) -> Int {
+        guard minDistance > 0, distance >= minDistance else { return 0 }
+        let raw = Int(ceil(Double(distance / minDistance)))
+        return min(maxTrailFillSteps, max(1, raw))
+    }
+
     func addTrailPoint(at position: SIMD2<Float>) {
         let now = CACurrentMediaTime()
         let trailWasEmpty = trail.isEmpty
@@ -125,17 +152,32 @@ final class ParticleSystem {
         lastPointerTime = now
 
         let minDistance = BAEffect.trail.minVertexDistance * scale
-        if trail.isEmpty || simd_distance(lastTrailPoint, position) >= minDistance {
-            let trailTint = EffectColoring.pickedTint(
-                mode: trailColorMode,
-                palette: trailPalette,
-                roll: colorRoll()
-            )
-            let pointGlowTint = EffectColoring.pickedTint(
-                mode: glowColorMode,
-                palette: glowPalette,
-                roll: colorRoll()
-            )
+        let gap = trailWasEmpty ? 0 : simd_distance(lastTrailPoint, position)
+        let fillCount = trailWasEmpty ? 1 : Self.trailFillCount(distance: gap, minDistance: minDistance)
+        guard fillCount > 0 else { return }
+
+        if trailWasEmpty {
+            trailHueState.reset()
+            glowHueState.reset()
+        }
+        let trailTint = nextPathTint(
+            mode: trailColorMode,
+            palette: trailPalette,
+            saturation: trailHueSaturation,
+            value: trailHueValue,
+            stride: trailHueStride,
+            state: &trailHueState
+        )
+        let pointGlowTint = nextPathTint(
+            mode: glowColorMode,
+            palette: glowPalette,
+            saturation: glowHueSaturation,
+            value: glowHueValue,
+            stride: glowHueStride,
+            state: &glowHueState
+        )
+
+        if trailWasEmpty {
             trail.append(
                 TrailPoint(
                     position: position,
@@ -145,9 +187,47 @@ final class ParticleSystem {
                 )
             )
             lastTrailPoint = position
-            if trailWasEmpty {
-                glowTint = pointGlowTint
+            glowTint = pointGlowTint
+            return
+        }
+
+        let from = trail[trail.count - 1]
+        let trailHue = EffectColoring.isRandomHueMode(trailColorMode)
+        let glowHue = EffectColoring.isRandomHueMode(glowColorMode)
+        for step in 1...fillCount {
+            let t = Float(step) / Float(fillCount)
+            trail.append(
+                TrailPoint(
+                    position: from.position + (position - from.position) * t,
+                    time: from.time + (now - from.time) * Double(t),
+                    tint: Self.lerpPathTint(from.tint, trailTint, t: t, alongHue: trailHue),
+                    glowTint: Self.lerpPathTint(from.glowTint, pointGlowTint, t: t, alongHue: glowHue)
+                )
+            )
+        }
+        lastTrailPoint = position
+    }
+
+    /// Fill vertices inherit color from the two mouse samples. They must
+    /// not call `nextPathTint` or they would consume hue stride.
+    static func lerpPathTint(
+        _ from: SIMD3<Float>?,
+        _ to: SIMD3<Float>?,
+        t: Float,
+        alongHue: Bool
+    ) -> SIMD3<Float>? {
+        switch (from, to) {
+        case (nil, nil):
+            return nil
+        case (let a?, nil):
+            return a
+        case (nil, let b?):
+            return b
+        case (let a?, let b?):
+            if alongHue {
+                return EffectColoring.lerpHueBytes(a, b, t: t)
             }
+            return a + (b - a) * t
         }
     }
 
@@ -190,6 +270,12 @@ final class ParticleSystem {
         trail.removeAll()
         pendingClicks.removeAll()
         glowTint = nil
+        lastTrailPoint = .zero
+        lastPointerPosition = nil
+        lastPointerTime = nil
+        trailDistanceSinceShard = 0
+        trailHueState.reset()
+        glowHueState.reset()
     }
 
     // MARK: - Spawning
@@ -211,7 +297,9 @@ final class ParticleSystem {
         let clickGlowTint = EffectColoring.pickedTint(
             mode: glowColorMode,
             palette: glowPalette,
-            roll: colorRoll()
+            roll: colorRoll(),
+            saturation: glowHueSaturation,
+            value: glowHueValue
         )
         glowTint = clickGlowTint
         bursts.append(
@@ -223,12 +311,16 @@ final class ParticleSystem {
                 diskTint: EffectColoring.pickedTint(
                     mode: diskColorMode,
                     palette: diskPalette,
-                    roll: colorRoll()
+                    roll: colorRoll(),
+                    saturation: diskHueSaturation,
+                    value: diskHueValue
                 ),
                 ringTint: EffectColoring.pickedTint(
                     mode: ringColorMode,
                     palette: ringPalette,
-                    roll: colorRoll()
+                    roll: colorRoll(),
+                    saturation: ringHueSaturation,
+                    value: ringHueValue
                 ),
                 glowTint: clickGlowTint
             )
@@ -313,7 +405,37 @@ final class ParticleSystem {
             mode: particleColorMode,
             colorHex: particleColorHex,
             palette: particlePalette,
-            roll: colorRoll()
+            roll: colorRoll(),
+            saturation: particleHueSaturation,
+            value: particleHueValue
+        )
+    }
+
+    /// Trail/glow path colors. randomHue holds a hue for `stride` sample
+    /// points and lerps toward the next one; other modes sample immediately.
+    private func nextPathTint(
+        mode: String,
+        palette: [WeightedColor],
+        saturation: Float,
+        value: Float,
+        stride: Float,
+        state: inout HueStrideState
+    ) -> SIMD3<Float>? {
+        if EffectColoring.isRandomHueMode(mode) {
+            state.stride = HueStrideState.clampedStride(stride)
+            let h = state.nextHue(roll: colorRoll)
+            return EffectColoring.hsvBytes(
+                h: h,
+                s: EffectColoring.clampedHueComponent(saturation),
+                v: EffectColoring.clampedHueComponent(value)
+            )
+        }
+        return EffectColoring.pickedTint(
+            mode: mode,
+            palette: palette,
+            roll: colorRoll(),
+            saturation: saturation,
+            value: value
         )
     }
 

@@ -80,6 +80,9 @@ struct FXSettings: Codable {
     static let defaultDiskPalette: [WeightedColor] = []
     static let defaultRingPalette: [WeightedColor] = []
     static let defaultParticlePalette: [WeightedColor] = []
+    static let defaultHueSaturation: Float = EffectColoring.defaultHueSaturation
+    static let defaultHueValue: Float = EffectColoring.defaultHueValue
+    static let defaultHueStride: Float = Float(EffectColoring.defaultHueStride)
 
     var diskScale: Float
     var ringScale: Float
@@ -145,6 +148,18 @@ struct FXSettings: Codable {
     var particleColor: String
     var particleColorEnd: String
     var particlePalette: [WeightedColor]
+    var trailHueSaturation: Float
+    var trailHueValue: Float
+    var trailHueStride: Float
+    var glowHueSaturation: Float
+    var glowHueValue: Float
+    var glowHueStride: Float
+    var diskHueSaturation: Float
+    var diskHueValue: Float
+    var ringHueSaturation: Float
+    var ringHueValue: Float
+    var particleHueSaturation: Float
+    var particleHueValue: Float
 
     init() {
         diskScale = Self.defaultDiskScale
@@ -202,6 +217,18 @@ struct FXSettings: Codable {
         particleColor = Self.defaultParticleColor
         particleColorEnd = Self.defaultParticleColorEnd
         particlePalette = Self.defaultParticlePalette
+        trailHueSaturation = Self.defaultHueSaturation
+        trailHueValue = Self.defaultHueValue
+        trailHueStride = Self.defaultHueStride
+        glowHueSaturation = Self.defaultHueSaturation
+        glowHueValue = Self.defaultHueValue
+        glowHueStride = Self.defaultHueStride
+        diskHueSaturation = Self.defaultHueSaturation
+        diskHueValue = Self.defaultHueValue
+        ringHueSaturation = Self.defaultHueSaturation
+        ringHueValue = Self.defaultHueValue
+        particleHueSaturation = Self.defaultHueSaturation
+        particleHueValue = Self.defaultHueValue
     }
 
     /// Lenient decoding: a `settings.json` may contain only the keys the user
@@ -267,6 +294,18 @@ struct FXSettings: Codable {
         particleColor = try c.decodeIfPresent(String.self, forKey: .particleColor) ?? Self.defaultParticleColor
         particleColorEnd = try c.decodeIfPresent(String.self, forKey: .particleColorEnd) ?? Self.defaultParticleColorEnd
         particlePalette = try c.decodeIfPresent([WeightedColor].self, forKey: .particlePalette) ?? Self.defaultParticlePalette
+        trailHueSaturation = try c.decodeIfPresent(Float.self, forKey: .trailHueSaturation) ?? Self.defaultHueSaturation
+        trailHueValue = try c.decodeIfPresent(Float.self, forKey: .trailHueValue) ?? Self.defaultHueValue
+        trailHueStride = try c.decodeIfPresent(Float.self, forKey: .trailHueStride) ?? Self.defaultHueStride
+        glowHueSaturation = try c.decodeIfPresent(Float.self, forKey: .glowHueSaturation) ?? Self.defaultHueSaturation
+        glowHueValue = try c.decodeIfPresent(Float.self, forKey: .glowHueValue) ?? Self.defaultHueValue
+        glowHueStride = try c.decodeIfPresent(Float.self, forKey: .glowHueStride) ?? Self.defaultHueStride
+        diskHueSaturation = try c.decodeIfPresent(Float.self, forKey: .diskHueSaturation) ?? Self.defaultHueSaturation
+        diskHueValue = try c.decodeIfPresent(Float.self, forKey: .diskHueValue) ?? Self.defaultHueValue
+        ringHueSaturation = try c.decodeIfPresent(Float.self, forKey: .ringHueSaturation) ?? Self.defaultHueSaturation
+        ringHueValue = try c.decodeIfPresent(Float.self, forKey: .ringHueValue) ?? Self.defaultHueValue
+        particleHueSaturation = try c.decodeIfPresent(Float.self, forKey: .particleHueSaturation) ?? Self.defaultHueSaturation
+        particleHueValue = try c.decodeIfPresent(Float.self, forKey: .particleHueValue) ?? Self.defaultHueValue
     }
 
     /// Coding keys double as the single source for the "known keys" set used by
@@ -287,6 +326,11 @@ struct FXSettings: Codable {
         case ringColorMode, ringColor, ringColorEnd, ringPalette
         case diskLifetimeMs, ringLifetimeMs, clickShardLifetimeMs
         case particleColorMode, particleColor, particleColorEnd, particlePalette
+        case trailHueSaturation, trailHueValue, trailHueStride
+        case glowHueSaturation, glowHueValue, glowHueStride
+        case diskHueSaturation, diskHueValue
+        case ringHueSaturation, ringHueValue
+        case particleHueSaturation, particleHueValue
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

@@ -114,6 +114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// far below the built-in screenshot picker's layer-1499 input shield.
     static let overlayWindowLevel = NSWindow.Level(rawValue: 103)
 
+    /// While the built-in picker is up, drop the overlay behind desktop
+    /// windows *before* `orderOut` finishes. The picker hit-tests by window
+    /// level; `orderOut` is asynchronous and was still leaving the overlay
+    /// selectable for a few hundred milliseconds.
+    static let overlayHiddenForCaptureLevel = NSWindow.Level(
+        rawValue: Int(CGWindowLevelForKey(.desktopWindow))
+    )
+
     private static let housekeepingInterval: TimeInterval = 0.5
     private static let stallThreshold: TimeInterval = 0.5
 
@@ -217,6 +225,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let recover: (Notification) -> Void = { [weak self] _ in
             guard let self else { return }
             DispatchQueue.main.async {
+                // Screenshot UI opening can fire Space / screen / activation
+                // notifications. Re-ordering here would put the overlay back
+                // under the window picker.
+                guard !self.screenshotUIMonitor.isActive else { return }
                 // Display layout may have changed: realign one overlay with
                 // every attached display.
                 self.updateOverlayGeometry()
@@ -226,8 +238,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // activation / Space change) instead of waiting for the next
                 // 0.5s housekeeping tick.
                 self.updateFullscreenState()
-                // Same for the screenshot UI: it owns the window stack while
-                // it is up, so do not re-order the overlays.
                 guard !self.screenshotUIMonitor.isActive else { return }
                 self.startRenderTimer()
                 self.reapplyTransparency()
@@ -467,9 +477,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Drop everything queued so nothing replays on restore.
             screenDirty = true
             for overlay in overlays {
+                // Drop below app windows first: the picker snapshots by
+                // level, and orderOut is not visible to it for ~300 ms.
+                overlay.window.level = Self.overlayHiddenForCaptureLevel
                 overlay.window.alphaValue = 0
                 overlay.window.orderOut(nil)
                 overlay.window.setIsVisible(false)
+                overlay.window.level = Self.overlayHiddenForCaptureLevel
                 overlay.renderer.particleSystem.clear()
             }
             return
@@ -480,9 +494,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // when it is appropriate.
         guard !fullscreenHidden else { return }
         for overlay in overlays {
-            overlay.window.alphaValue = 1
             overlay.window.setIsVisible(true)
+            overlay.window.level = Self.overlayWindowLevel
+            overlay.window.alphaValue = 1
         }
+        updateOverlayGeometry()
         startRenderTimer()
         for overlay in overlays {
             overlay.window.orderFrontRegardless()
@@ -515,6 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateOverlayGeometry() {
+        if screenshotUIMonitor.isActive { return }
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }
         let frames = screens.map(\.frame)

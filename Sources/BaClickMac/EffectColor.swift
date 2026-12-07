@@ -171,10 +171,39 @@ enum EffectColoring {
         isRandomMode(mode) || isRandomHueMode(mode)
     }
 
+    /// Soft tint; full value so it stays bright without looking like a carnival.
+    static let defaultHueSaturation: Float = 0.15
+    static let defaultHueValue: Float = 1.00
+    /// Trail/glow randomHue: change the target hue every N sample points.
+    static let defaultHueStride: Int = 8
+    static let hueStrideMin: Int = 1
+    static let hueStrideMax: Int = 1000
+
+    static func clampedHueComponent(_ value: Float) -> Float {
+        min(max(value, 0), 1)
+    }
+
+    static func wrapHue(_ h: Float) -> Float {
+        var x = h.truncatingRemainder(dividingBy: 1)
+        if x < 0 { x += 1 }
+        if x >= 1 { x = 0 }
+        return x
+    }
+
     /// nil means use the original BA keyframes.
-    static func pickedTint(mode: String, palette: [WeightedColor], roll: Float) -> SIMD3<Float>? {
+    static func pickedTint(
+        mode: String,
+        palette: [WeightedColor],
+        roll: Float,
+        saturation: Float = defaultHueSaturation,
+        value: Float = defaultHueValue
+    ) -> SIMD3<Float>? {
         if isRandomHueMode(mode) {
-            return hsvBytes(h: min(max(roll, 0), 0.999_999), s: 0.72, v: 1)
+            return hsvBytes(
+                h: min(max(roll, 0), 0.999_999),
+                s: clampedHueComponent(saturation),
+                v: clampedHueComponent(value)
+            )
         }
         guard isRandomMode(mode) else { return nil }
         guard let hex = WeightedColorSampler.pickHex(palette, roll: roll) else { return nil }
@@ -186,7 +215,9 @@ enum EffectColoring {
         mode: String,
         colorHex: String,
         palette: [WeightedColor],
-        roll: Float
+        roll: Float,
+        saturation: Float = defaultHueSaturation,
+        value: Float = defaultHueValue
     ) -> SIMD3<Float>? {
         switch ParticleColorMode(rawValue: ParticleColorMode.normalize(mode)) {
         case .single:
@@ -196,7 +227,11 @@ enum EffectColoring {
         case .random:
             return pickedTint(mode: ParticleColorMode.random.rawValue, palette: palette, roll: roll)
         case .randomHue:
-            return hsvBytes(h: min(max(roll, 0), 0.999_999), s: 0.72, v: 1)
+            return hsvBytes(
+                h: min(max(roll, 0), 0.999_999),
+                s: clampedHueComponent(saturation),
+                v: clampedHueComponent(value)
+            )
         case .original, .none:
             return nil
         }
@@ -366,5 +401,55 @@ enum EffectColoring {
         let local = (progress - start) / span
         let cycles = min(max(frequency, flickerFrequencyMin), flickerFrequencyMax)
         return 0.5 + 0.5 * cos(local * cycles * 2 * Float.pi)
+    }
+}
+
+/// Spreads a hue change across `stride` trail sample points so nearby
+/// vertices do not jump. `stride` 1 is the old per-point carnival.
+struct HueStrideState: Equatable {
+    var stride: Int = EffectColoring.defaultHueStride
+    var fromHue: Float?
+    var toHue: Float?
+    var index: Int = 0
+
+    static func clampedStride(_ value: Float) -> Int {
+        let lo = Float(EffectColoring.hueStrideMin)
+        let hi = Float(EffectColoring.hueStrideMax)
+        return Int(min(max(value, lo), hi).rounded())
+    }
+
+    mutating func reset() {
+        fromHue = nil
+        toHue = nil
+        index = 0
+    }
+
+    mutating func nextHue(roll: () -> Float) -> Float {
+        let k = max(stride, 1)
+        func pick() -> Float {
+            EffectColoring.wrapHue(min(max(roll(), 0), 0.999_999))
+        }
+        if fromHue == nil {
+            fromHue = pick()
+            toHue = k == 1 ? fromHue : pick()
+            index = 0
+            return fromHue!
+        }
+        if k == 1 {
+            fromHue = pick()
+            toHue = fromHue
+            index += 1
+            return fromHue!
+        }
+        index += 1
+        let phase = index % k
+        if phase == 0 {
+            fromHue = toHue
+            toHue = pick()
+        }
+        let t = Float(phase) / Float(k)
+        let from = fromHue!
+        let to = toHue ?? from
+        return EffectColoring.wrapHue(from + EffectColoring.shortestHueDelta(from, to) * t)
     }
 }

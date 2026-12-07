@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import simd
 import Darwin
 import CoreGraphics
@@ -94,11 +95,28 @@ func testParticleSystem() {
     // Trail min-distance dedup (deterministic; no clock dependency).
     let ps2 = ParticleSystem()
     ps2.setViewportHeight(1080)
+    let minTrail = BAEffect.trail.minVertexDistance
+    expect(ParticleSystem.trailFillCount(distance: minTrail, minDistance: minTrail) == 1, "fill count is 1 at min distance")
+    expect(ParticleSystem.trailFillCount(distance: minTrail * 10, minDistance: minTrail) == 10, "fill count follows min distance")
+    expect(
+        ParticleSystem.trailFillCount(distance: minTrail * 200, minDistance: minTrail) == ParticleSystem.maxTrailFillSteps,
+        "fill count caps so one flick cannot explode the ribbon"
+    )
+    expect(ParticleSystem.trailFillCount(distance: minTrail * 0.5, minDistance: minTrail) == 0, "sub-min jump is ignored")
     ps2.addTrailPoint(at: SIMD2(0, 0))
     ps2.addTrailPoint(at: SIMD2(0, 0))
     expect(ps2.trail.count == 1, "identical trail points deduped")
     ps2.addTrailPoint(at: SIMD2(0, 100))
-    expect(ps2.trail.count == 2, "distant trail point added")
+    let filled = 1 + ParticleSystem.trailFillCount(distance: 100, minDistance: minTrail)
+    expect(ps2.trail.count == filled, "fast jump fills intermediate trail points")
+    expect(approx(ps2.trail.last!.position.y, 100), "fill ends at the new sample")
+    var yMonotone = true
+    for i in 1..<ps2.trail.count {
+        if ps2.trail[i].position.y + 0.001 < ps2.trail[i - 1].position.y {
+            yMonotone = false
+        }
+    }
+    expect(yMonotone, "fill points stay on the sampled segment")
 
     // clear() drops bursts, shards and trail immediately.
     let ps3 = ParticleSystem()
@@ -162,8 +180,14 @@ func testParticleSystem() {
     expect(psTrail.glowTint != nil && approx(psTrail.glowTint!.x, 255), "stroke start keeps the first glow sample")
     psTrail.colorRoll = { 0.9 }
     psTrail.addTrailPoint(at: SIMD2(0, 80))
-    expect(psTrail.trail[1].tint != nil && approx(psTrail.trail[1].tint!.y, 255), "later trail points can pick another color")
-    expect(psTrail.trail[1].glowTint != nil && approx(psTrail.trail[1].glowTint!.y, 255), "later glow samples are independent per point")
+    let trailEnd = psTrail.trail.last!
+    expect(trailEnd.tint != nil && approx(trailEnd.tint!.y, 255), "later trail points can pick another color")
+    expect(trailEnd.glowTint != nil && approx(trailEnd.glowTint!.y, 255), "later glow samples are independent per point")
+    let trailMid = psTrail.trail[psTrail.trail.count / 2]
+    expect(
+        trailMid.tint != nil && trailMid.tint!.x > 1 && trailMid.tint!.y > 1,
+        "fast-jump fill lerps palette colors between mouse samples"
+    )
     expect(psTrail.glowTint != nil && approx(psTrail.glowTint!.x, 255), "held glow tint stays the stroke-start sample")
     psTrail.clear()
     expect(psTrail.glowTint == nil, "clear drops the held glow tint")
@@ -176,17 +200,70 @@ func testParticleSystem() {
     psHue.glowColorMode = TrailColorMode.randomHue.rawValue
     psHue.diskColorMode = TrailColorMode.randomHue.rawValue
     psHue.ringColorMode = TrailColorMode.randomHue.rawValue
+    psHue.trailHueStride = 1
+    psHue.glowHueStride = 1
+    psHue.trailHueSaturation = 0.72
+    psHue.trailHueValue = 1
+    psHue.glowHueSaturation = 0.72
+    psHue.glowHueValue = 1
     psHue.colorRoll = { 0 }
     psHue.addTrailPoint(at: SIMD2(0, 0))
     psHue.colorRoll = { 0.5 }
     psHue.addTrailPoint(at: SIMD2(0, 80))
     expect(psHue.trail[0].tint != nil && approx(psHue.trail[0].tint!.x, 255, 1), "randomHue trail starts near red")
-    expect(psHue.trail[1].glowTint != nil && approx(psHue.trail[1].glowTint!.z, 255, 1), "randomHue glow can land on a distant hue")
+    expect(psHue.trail.last!.glowTint != nil && approx(psHue.trail.last!.glowTint!.z, 255, 1), "randomHue glow can land on a distant hue")
     psHue.addClick(at: SIMD2(3, 3))
     psHue.update(now: 8000)
     expect(psHue.bursts[0].diskTint != nil, "disk randomHue tints the click")
     expect(psHue.bursts[0].ringTint != nil, "ring randomHue tints the click")
     expect(psHue.bursts[0].glowTint != nil, "click also samples a glow hue")
+
+    var hueRolls: [Float] = [0, 0.5, 0, 0.5]
+    let psSmooth = ParticleSystem()
+    psSmooth.setViewportHeight(1080)
+    psSmooth.trailColorMode = TrailColorMode.randomHue.rawValue
+    psSmooth.glowColorMode = TrailColorMode.randomHue.rawValue
+    psSmooth.trailHueStride = 8
+    psSmooth.glowHueStride = 8
+    psSmooth.trailHueSaturation = 0.72
+    psSmooth.trailHueValue = 1
+    psSmooth.glowHueSaturation = 0.72
+    psSmooth.glowHueValue = 1
+    psSmooth.colorRoll = {
+        hueRolls.isEmpty ? 0 : hueRolls.removeFirst()
+    }
+    psSmooth.addTrailPoint(at: SIMD2(0, 0))
+    psSmooth.addTrailPoint(at: SIMD2(0, 80))
+    let h0 = EffectColoring.hsv(of: psSmooth.trail[0].tint!).h
+    let h1 = EffectColoring.hsv(of: psSmooth.trail.last!.tint!).h
+    expect(approx(h0, 0, 0.02), "smoothed trail starts at the first hue")
+    expect(
+        abs(EffectColoring.shortestHueDelta(h0, h1)) < 0.1,
+        "default hue stride keeps nearby trail samples close"
+    )
+    expect(
+        abs(EffectColoring.shortestHueDelta(h0, h1)) < 0.1,
+        "fill-in points do not consume hue stride"
+    )
+    let g0 = EffectColoring.hsv(of: psSmooth.trail[0].glowTint!).h
+    let g1 = EffectColoring.hsv(of: psSmooth.trail.last!.glowTint!).h
+    expect(
+        abs(EffectColoring.shortestHueDelta(g0, g1)) < 0.1,
+        "default hue stride keeps nearby glow samples close"
+    )
+
+    let psSoft = ParticleSystem()
+    psSoft.setViewportHeight(1080)
+    psSoft.trailColorMode = TrailColorMode.randomHue.rawValue
+    psSoft.trailHueStride = 1
+    psSoft.colorRoll = { 0 }
+    psSoft.addTrailPoint(at: SIMD2(0, 0))
+    expect(
+        psSoft.trail[0].tint != nil
+            && approx(psSoft.trail[0].tint!.x, 255, 1)
+            && psSoft.trail[0].tint!.y > 200,
+        "default randomHue is bright but low saturation"
+    )
 }
 
 // MARK: - SettingsStore reset to defaults
@@ -232,6 +309,44 @@ func testTrailAnchorStale() {
 }
 
 // MARK: - SettingsStore
+
+func testSliderRowLayout() {
+    expect(SliderRowLayout.titleWidth == 128, "slider label column is a fixed width")
+    expect(SliderRowLayout.fieldWidth == 64, "value field fits system TextField chrome")
+    expect(SliderRowLayout.fieldWidth < SliderRowLayout.titleWidth, "value field is narrower than the label")
+}
+
+func testSettingsPanelCloseHotkey() {
+    func key(_ chars: String, _ flags: NSEvent.ModifierFlags) -> NSEvent? {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: flags,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: chars,
+            charactersIgnoringModifiers: chars.lowercased(),
+            isARepeat: false,
+            keyCode: 13
+        )
+    }
+    if let cmdW = key("w", .command) {
+        expect(SettingsPanelHotkey.isCloseCommand(cmdW), "⌘W closes the settings panel")
+    }
+    if let cmdShiftW = key("w", [.command, .shift]) {
+        expect(!SettingsPanelHotkey.isCloseCommand(cmdShiftW), "⌘⇧W is not close")
+    }
+    if let optCmdW = key("w", [.command, .option]) {
+        expect(!SettingsPanelHotkey.isCloseCommand(optCmdW), "⌥⌘W is not close")
+    }
+    if let cmdO = key("o", .command) {
+        expect(!SettingsPanelHotkey.isCloseCommand(cmdO), "⌘O is not close")
+    }
+    if let plainW = key("w", []) {
+        expect(!SettingsPanelHotkey.isCloseCommand(plainW), "W alone is not close")
+    }
+}
 
 func testSettingsStore() {
     let tmp = FileManager.default.temporaryDirectory
@@ -338,10 +453,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.7.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 7, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.6.0") == 1, "1.7.0 is after 1.6.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.7.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.7.8", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 7, 8], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.7.7") == 1, "1.7.8 is after 1.7.7")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.7.8 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -540,15 +655,42 @@ func testScreenshotUIMonitor() {
     let resolver: (pid_t) -> String? = { bundleIDs[$0] }
 
     // The short-lived `screencapture` CLI shield appears before the UI agent.
-    // It has no bundle id and must not keep the overlays hidden on its own: a
-    // crashed agent can leave that process (and its shield) behind.
+    // A leftover shield after a crashed agent must not keep the overlays
+    // hidden on its own. The CLI *process* is the early-hide signal instead.
     expect(
         !ScreenshotUIMonitor.isScreenshotUIActive(
             in: [window(pid: 100, layer: 1499, owner: "screencapture")],
             uiProcessRunning: false,
             bundleIDForPID: { _ in nil }
         ),
-        "screenshot UI: CLI shield alone does not count without the agent"
+        "screenshot UI: leftover CLI shield without a live process is ignored"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [],
+            uiProcessRunning: false,
+            cliProcessRunning: true,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: CLI process hides overlays before any capture window"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [],
+            uiProcessRunning: true,
+            uiProcessRecentlyStarted: true,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: UI agent startup grace hides overlays before its window"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [],
+            uiProcessRunning: false,
+            hotkeyArmed: true,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: capture hotkey arms hide before the CLI starts"
     )
 
     // The CLI shield plus a running UI agent is the early-start signal: the
@@ -604,7 +746,31 @@ func testScreenshotUIMonitor() {
             uiProcessRunning: true,
             bundleIDForPID: { _ in nil }
         ),
-        "screenshot UI: process running without a capture window is not enough"
+        "screenshot UI: leftover UI process without a capture window is not enough"
+    )
+    expect(
+        ScreenshotUIMonitor.isCaptureOwner(name: "屏幕快照", bundleID: nil),
+        "screenshot UI: Chinese Screenshot owner name matches"
+    )
+    expect(
+        ScreenshotUIMonitor.isCaptureOwner(name: "截屏", bundleID: nil),
+        "screenshot UI: Chinese 截屏 owner name matches"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: 600, layer: 100, owner: "屏幕快照")],
+            uiProcessRunning: false,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: Chinese-named capture window is active"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreencaptureCLIRunning(names: ["screencapture"]),
+        "screenshot UI: CLI name probe matches screencapture"
+    )
+    expect(
+        !ScreenshotUIMonitor.isScreencaptureCLIRunning(names: ["Finder", "screencaptureui"]),
+        "screenshot UI: CLI name probe ignores the UI agent"
     )
 
     // Regression: after the UI closes the agent keeps a layer-24 window on
@@ -653,6 +819,43 @@ func testScreenshotUIMonitor() {
         AppDelegate.overlayWindowLevel.rawValue < 1000,
         "overlay level stays below the system capture shield"
     )
+    expect(
+        AppDelegate.overlayHiddenForCaptureLevel.rawValue < 0,
+        "capture-hide level sits behind normal app windows"
+    )
+    expect(
+        AppDelegate.overlayHiddenForCaptureLevel.rawValue < AppDelegate.overlayWindowLevel.rawValue,
+        "capture-hide level is below the live overlay"
+    )
+
+    if let four = NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [.command, .shift],
+        timestamp: 0,
+        windowNumber: 0,
+        context: nil,
+        characters: "4",
+        charactersIgnoringModifiers: "4",
+        isARepeat: false,
+        keyCode: 21
+    ) {
+        expect(ScreenshotUIMonitor.isScreenshotHotkey(four), "screenshot UI: ⌘⇧4 is a capture hotkey")
+    }
+    if let plain = NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [.command],
+        timestamp: 0,
+        windowNumber: 0,
+        context: nil,
+        characters: "4",
+        charactersIgnoringModifiers: "4",
+        isARepeat: false,
+        keyCode: 21
+    ) {
+        expect(!ScreenshotUIMonitor.isScreenshotHotkey(plain), "screenshot UI: ⌘4 alone is not a capture hotkey")
+    }
 }
 
 // MARK: - Up-to-date label formatting (pure)
@@ -771,6 +974,11 @@ func testFXSettings() {
     expect(defaults.shardFlickerEnabled == true, "default shardFlickerEnabled = true")
     expect(defaults.trailColorMode == TrailColorMode.original.rawValue, "default trail color is original")
     expect(defaults.particleColorMode == ParticleColorMode.original.rawValue, "default particle color is original")
+    expect(approx(defaults.trailHueSaturation, 0.15), "default randomHue saturation is 0.15")
+    expect(approx(defaults.trailHueValue, 1.00), "default randomHue value is 1.00")
+    expect(approx(defaults.trailHueStride, 8), "default trail hue stride is 8")
+    expect(approx(defaults.glowHueStride, 8), "default glow hue stride is 8")
+    expect(approx(defaults.particleHueSaturation, 0.15), "particle randomHue uses the same default saturation")
     expect(approx(FXSettings.triangleScaleMin, 0), "triangleScale min is 0")
     expect(approx(FXSettings.triangleScaleMax, 4.0), "triangleScale max is 4")
     expect(defaults.refreshRate == 60, "default refreshRate = 60")
@@ -894,6 +1102,19 @@ func testFXSettings() {
     let roundtripParts = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decodedParts))
     expect(roundtripParts.glowColor == "#112233", "glow colors round-trip")
     expect(roundtripParts.particleColorEnd == "#ABCDEF", "particleColorEnd round-trips")
+    expect(approx(decodedParts.trailHueSaturation, 0.15), "absent hue saturation keeps default")
+    expect(approx(decodedParts.trailHueStride, 8), "absent hue stride keeps default")
+
+    let fragmentHue = Data("{\"trailHueSaturation\":0.2,\"trailHueValue\":0.6,\"trailHueStride\":12,\"glowHueStride\":3,\"particleHueSaturation\":0.22}".utf8)
+    let decodedHue = try! JSONDecoder().decode(FXSettings.self, from: fragmentHue)
+    expect(approx(decodedHue.trailHueSaturation, 0.2), "trailHueSaturation decodes")
+    expect(approx(decodedHue.trailHueValue, 0.6), "trailHueValue decodes")
+    expect(approx(decodedHue.trailHueStride, 12), "trailHueStride decodes")
+    expect(approx(decodedHue.glowHueStride, 3), "glowHueStride decodes")
+    expect(approx(decodedHue.particleHueSaturation, 0.22), "particleHueSaturation decodes")
+    expect(approx(decodedHue.glowHueSaturation, 0.15), "unset glow saturation keeps default")
+    let roundtripHue = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decodedHue))
+    expect(approx(roundtripHue.trailHueStride, 12), "hue stride round-trips")
 
     let fragmentApps = Data(#"{"disabledApps":[{"bundleIdentifier":"com.apple.Safari","displayName":"Safari","path":"/Applications/Safari.app"}]}"#.utf8)
     let decodedApps = try! JSONDecoder().decode(FXSettings.self, from: fragmentApps)
@@ -1102,8 +1323,8 @@ func testEffectColoring() {
     expect(EffectColoring.isRandomHueMode("randomHue"), "randomHue is recognized")
     expect(EffectColoring.isSampledMode("randomHue"), "randomHue is a sampled mode")
     expect(EffectColoring.isSampledMode("random"), "weighted random is a sampled mode")
-    let hueRed = EffectColoring.pickedTint(mode: "randomHue", palette: [], roll: 0)
-    expect(hueRed != nil && approx(hueRed!.x, 255, 1), "randomHue roll 0 is red")
+    let hueRed = EffectColoring.pickedTint(mode: "randomHue", palette: [], roll: 0, saturation: 0.72, value: 1)
+    expect(hueRed != nil && approx(hueRed!.x, 255, 1), "randomHue roll 0 is red at full sat")
     let hueCyan = EffectColoring.hsvBytes(h: 0.499, s: 0.72, v: 1)
     let rgbMid = (hueRed! + hueCyan) * 0.5
     expect(
@@ -1114,6 +1335,55 @@ func testEffectColoring() {
     expect(hueMid.y > hueMid.x + 40 && hueMid.y > hueMid.z + 40, "hue lerp of red→cyan stays saturated")
     expect(EffectColoring.hueGradientSteps(hueRed!, hueCyan) >= 8, "opposite hues subdivide the trail segment")
     expect(EffectColoring.hueGradientSteps(hueRed!, hueRed!) == 1, "identical hues stay one quad")
+    let softRed = EffectColoring.pickedTint(mode: "randomHue", palette: [], roll: 0)
+    expect(softRed != nil && approx(softRed!.x, 255, 1), "default randomHue value is full")
+    expect(approx(softRed!.y, 216.75, 1), "default randomHue s=0.15 v=1.00")
+    let dim = EffectColoring.pickedTint(mode: "randomHue", palette: [], roll: 0, saturation: 0.2, value: 0.5)
+    expect(dim != nil && approx(dim!.x, 127.5, 1), "pickedTint honors saturation and value")
+
+    var stride = HueStrideState(stride: 4)
+    var rolls: [Float] = [0, 0.4]
+    let take = { () -> Float in
+        rolls.isEmpty ? 0 : rolls.removeFirst()
+    }
+    let s0 = stride.nextHue(roll: take)
+    let s1 = stride.nextHue(roll: take)
+    let s2 = stride.nextHue(roll: take)
+    expect(approx(s0, 0), "hue stride starts at the first roll")
+    expect(approx(s1, 0.1, 0.001), "hue stride lerps 1/4 of the way")
+    expect(approx(s2, 0.2, 0.001), "hue stride lerps 2/4 of the way")
+    var jump = HueStrideState(stride: 1)
+    expect(approx(jump.nextHue(roll: { 0 }), 0), "stride 1 first point uses the roll")
+    expect(approx(jump.nextHue(roll: { 0.5 }), 0.5), "stride 1 can jump to a distant hue")
+    expect(HueStrideState.clampedStride(0) == 1, "hue stride min is 1")
+    expect(HueStrideState.clampedStride(99) == 99, "hue stride 99 stays in range")
+    expect(HueStrideState.clampedStride(2000) == 1000, "hue stride max is 1000")
+    expect(approx(EffectColoring.wrapHue(1.1), 0.1, 0.0001), "wrapHue folds past 1")
+
+    let straight = TrailRibbonGeometry.miterOffset(incoming: SIMD2(1, 0), outgoing: SIMD2(1, 0))
+    expect(approx(straight.x, 0) && approx(straight.y, 1), "straight miter is the side normal")
+    let turn = TrailRibbonGeometry.miterOffset(incoming: SIMD2(1, 0), outgoing: SIMD2(0, 1))
+    expect(approx(simd_length(turn), 1.4142135, 0.01), "90-degree miter keeps ribbon width")
+    let hairpin = TrailRibbonGeometry.miterOffset(incoming: SIMD2(1, 0), outgoing: SIMD2(-1, 0.2))
+    expect(
+        simd_length(hairpin) <= TrailRibbonGeometry.miterLimit + 0.01,
+        "sharp turn clamps the miter so the ribbon does not invert"
+    )
+    expect(TrailRibbonGeometry.sliceCount(length: 12, hueSteps: 1, halfWidth: 6) == 1, "short segment stays one step")
+    expect(TrailRibbonGeometry.sliceCount(length: 200, hueSteps: 1, halfWidth: 6) > 8, "long segment is subdivided")
+    expect(TrailRibbonGeometry.sliceCount(length: 20, hueSteps: 8, halfWidth: 6) == 8, "hue steps still win on a short segment")
+    expect(
+        approx(TrailRibbonGeometry.scaledHalfWidth(ageFade: 1, halfWidth: 2.7), 2.7),
+        "full-age ribbon keeps its designed width"
+    )
+    expect(
+        TrailRibbonGeometry.scaledHalfWidth(ageFade: 0.05, halfWidth: 2.7) >= TrailRibbonGeometry.minHalfWidth - 0.001,
+        "dying tail stays at least 1pt wide so it does not rasterize as dots"
+    )
+    expect(
+        TrailRibbonGeometry.scaledHalfWidth(ageFade: 0, halfWidth: 2.7) == 0,
+        "expired points have no width"
+    )
 }
 
 func testDisabledApps() {
@@ -1183,6 +1453,8 @@ testTrailAnchorStale()
 testFXSettings()
 testL10n()
 testL10nJapanese()
+testSliderRowLayout()
+testSettingsPanelCloseHotkey()
 testSettingsStore()
 testSettingsResetToDefaults()
 testVersionCompare()
