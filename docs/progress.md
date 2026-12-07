@@ -196,3 +196,10 @@
 - 调色板：已逆向 `Interface/palette` 的 base64 + qCompress + QDataStream 格式，并做过写入实验。配置能被解析和回写，但 Paste 窗口的快速预设条仍显示默认色，说明该键不驱动可见预设。可见粉色实测为 `#FFAEC9`。
 - 脚本、配置基线、格式说明和状态已归档到 `snipaste/`，不包含截图、日志等缓存。
 - 详情见 `snipaste/README.md` 和 `snipaste/palette-format.md`。
+
+### Snipaste 调色板追加实验（同日）
+
+- 用与 Snipaste 自身一致的 2 行 × 10 色格式复测：20 格全写 `#FF0000`，重启后配置保留，Paste 预设条仍显示默认 20 色。确认可见预设条不读 `Interface/palette`。
+- 二进制复扫：20 个默认色不以 RGB/BGR 三字节、`0xAARRGGBB` LE/BE 四字节或字符串存在，反汇编中也没有对应立即数；默认色在运行时构造。
+- 发现 Paster 工具条第 5 个图标为当前色方块，帮助文档把自定义颜色指向「bigger color button」；语言资源有「Click or drag the color buttons to customize the palette.」，色板自定义交互待验证。
+- 下一步和回退方案已写入 `snipaste/README.md` 的「2026-12-07 追加实验」「下一步」两节。
