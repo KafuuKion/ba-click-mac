@@ -302,7 +302,8 @@ enum ShaderSource {
         constant float2 &sampleScaleAndIntensity [[buffer(1)]],
         constant float &falloff [[buffer(2)]],
         constant float4 &bloomInner [[buffer(3)]],
-        constant float4 &bloomOuter [[buffer(4)]]
+        constant float4 &bloomOuter [[buffer(4)]],
+        constant float &bloomTintMix [[buffer(5)]]
     ) {
         float2 uv = float2(in.uv.x, 1.0 - in.uv.y);
         float2 offset = bloomTexel * sampleScaleAndIntensity.x * 0.5;
@@ -325,7 +326,7 @@ enum ShaderSource {
         // trail core color and the glow color can be chosen separately.
         float3 n = e / lum;
         float3 tint = mix(bloomOuter.rgb, bloomInner.rgb, a);
-        n = mix(n, tint, 0.45);
+        n = mix(n, tint, bloomTintMix);
         return float4(n * a, a);
     }
     """
@@ -338,11 +339,12 @@ enum BloomComposite {
         normalizedEnergy n: SIMD3<Float>,
         coverage a: Float,
         inner: SIMD3<Float> = EffectColoring.originalBloomInner,
-        outer: SIMD3<Float> = EffectColoring.originalBloomInner
+        outer: SIMD3<Float> = EffectColoring.originalBloomInner,
+        mixAmount: Float = EffectColoring.bloomMix
     ) -> SIMD4<Float> {
         let coverage = min(max(a, 0), 1)
         let tint = outer + (inner - outer) * coverage
-        let mixed = n + (tint - n) * EffectColoring.bloomMix
+        let mixed = n + (tint - n) * mixAmount
         return SIMD4(mixed.x * coverage, mixed.y * coverage, mixed.z * coverage, coverage)
     }
 

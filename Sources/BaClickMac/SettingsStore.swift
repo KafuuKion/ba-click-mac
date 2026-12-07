@@ -135,32 +135,59 @@ final class SettingsStore: ObservableObject {
         )
     }
 
-    func paletteHexBinding(_ index: Int) -> Binding<String> {
+    func paletteHexBinding(
+        _ keyPath: WritableKeyPath<FXSettings, [WeightedColor]>,
+        id: String
+    ) -> Binding<String> {
         Binding(
             get: {
-                guard self.model.particlePalette.indices.contains(index) else {
-                    return ColorHex.defaultParticle
-                }
-                return self.model.particlePalette[index]
+                self.model[keyPath: keyPath].first(where: { $0.id == id })?.hex ?? ColorHex.white
             },
             set: { newValue in
-                guard self.model.particlePalette.indices.contains(index) else { return }
                 guard let normalized = ColorHex.normalize(newValue) else { return }
-                self.model.particlePalette[index] = normalized
+                guard let index = self.model[keyPath: keyPath].firstIndex(where: { $0.id == id }) else { return }
+                self.model[keyPath: keyPath][index].hex = normalized
                 self.changed()
             }
         )
     }
 
-    func addPaletteColor() {
-        model.particlePalette.append(model.particleColor)
+    func paletteProbabilityBinding(
+        _ keyPath: WritableKeyPath<FXSettings, [WeightedColor]>,
+        id: String
+    ) -> Binding<Float> {
+        Binding(
+            get: {
+                self.model[keyPath: keyPath].first(where: { $0.id == id })?.probability
+                    ?? WeightedColor.defaultProbability
+            },
+            set: { newValue in
+                guard let index = self.model[keyPath: keyPath].firstIndex(where: { $0.id == id }) else { return }
+                self.model[keyPath: keyPath][index].probability = min(
+                    max(newValue, WeightedColor.probabilityMin),
+                    WeightedColor.probabilityMax
+                )
+                self.changed()
+            }
+        )
+    }
+
+    func addPaletteColor(
+        _ keyPath: WritableKeyPath<FXSettings, [WeightedColor]>,
+        defaultHex: String
+    ) {
+        let hex = ColorHex.normalize(defaultHex) ?? defaultHex
+        model[keyPath: keyPath].append(WeightedColor(hex: hex))
         changed()
     }
 
-    func removePaletteColor(at index: Int) {
-        guard model.particlePalette.indices.contains(index) else { return }
-        model.particlePalette.remove(at: index)
-        changed()
+    func removePaletteColor(
+        _ keyPath: WritableKeyPath<FXSettings, [WeightedColor]>,
+        id: String
+    ) {
+        let before = model[keyPath: keyPath].count
+        model[keyPath: keyPath].removeAll { $0.id == id }
+        if model[keyPath: keyPath].count != before { changed() }
     }
 
     func themeBinding<T>(_ id: String, _ keyPath: WritableKeyPath<ThemeAsset, T>) -> Binding<T> {

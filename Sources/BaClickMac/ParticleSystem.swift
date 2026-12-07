@@ -15,6 +15,12 @@ struct ClickBurst {
     var ageMs: Double
     var diskRotation: Float
     var rings: [RingParticle]
+    /// Picked at spawn when disk color mode is random. nil uses original keyframes.
+    var diskTint: SIMD3<Float>? = nil
+    /// Picked independently of `diskTint` when ring color mode is random.
+    var ringTint: SIMD3<Float>? = nil
+    /// Picked at spawn when glow color mode is sampled. Used for the HDR click halo.
+    var glowTint: SIMD3<Float>? = nil
 }
 
 struct ShardParticle {
@@ -33,6 +39,11 @@ struct ShardParticle {
 struct TrailPoint {
     var position: SIMD2<Float>
     var time: Double
+    /// Picked at append when trail color mode is sampled. nil uses original/solid/gradient.
+    var tint: SIMD3<Float>? = nil
+    /// Picked independently when glow color mode is sampled. Adjacent points are
+    /// joined with a gradient (hue-arc for randomHue, RGB for a palette).
+    var glowTint: SIMD3<Float>? = nil
 }
 
 /// Ports the web project's FX_Touch particle state more faithfully:
@@ -52,8 +63,19 @@ final class ParticleSystem {
     var shardFlickerEnabled: Bool = true
     var particleColorMode: String = ParticleColorMode.original.rawValue
     var particleColorHex: String = ColorHex.defaultParticle
-    var particlePalette: [String] = []
-    var particleTintRoll: () -> Float = { Float.random(in: 0..<1) }
+    var particlePalette: [WeightedColor] = []
+    var trailColorMode: String = TrailColorMode.original.rawValue
+    var trailPalette: [WeightedColor] = []
+    var glowColorMode: String = TrailColorMode.original.rawValue
+    var glowPalette: [WeightedColor] = []
+    var diskColorMode: String = TrailColorMode.original.rawValue
+    var diskPalette: [WeightedColor] = []
+    var ringColorMode: String = TrailColorMode.original.rawValue
+    var ringPalette: [WeightedColor] = []
+    /// Latest sampled glow tint (click, or the newest trail point). Bloom overlay
+    /// uses it when glow is a uniform solid; sampled glow is stored per point.
+    var glowTint: SIMD3<Float>?
+    var colorRoll: () -> Float = { Float.random(in: 0..<1) }
     var diskLifetimeMs: Double = Double(BAEffect.disk.lifetimeMs)
     var ringLifetimeMs: Double = Double(BAEffect.rings.lifetimeMs)
     var clickShardLifetimeMs: Double = 650
@@ -88,6 +110,7 @@ final class ParticleSystem {
 
     func addTrailPoint(at position: SIMD2<Float>) {
         let now = CACurrentMediaTime()
+        let trailWasEmpty = trail.isEmpty
 
         if let previous = lastPointerPosition,
            let anchorTime = lastPointerTime,
@@ -103,8 +126,28 @@ final class ParticleSystem {
 
         let minDistance = BAEffect.trail.minVertexDistance * scale
         if trail.isEmpty || simd_distance(lastTrailPoint, position) >= minDistance {
-            trail.append(TrailPoint(position: position, time: now))
+            let trailTint = EffectColoring.pickedTint(
+                mode: trailColorMode,
+                palette: trailPalette,
+                roll: colorRoll()
+            )
+            let pointGlowTint = EffectColoring.pickedTint(
+                mode: glowColorMode,
+                palette: glowPalette,
+                roll: colorRoll()
+            )
+            trail.append(
+                TrailPoint(
+                    position: position,
+                    time: now,
+                    tint: trailTint,
+                    glowTint: pointGlowTint
+                )
+            )
             lastTrailPoint = position
+            if trailWasEmpty {
+                glowTint = pointGlowTint
+            }
         }
     }
 
@@ -146,6 +189,7 @@ final class ParticleSystem {
         shards.removeAll()
         trail.removeAll()
         pendingClicks.removeAll()
+        glowTint = nil
     }
 
     // MARK: - Spawning
@@ -164,12 +208,29 @@ final class ParticleSystem {
             )
         }
 
+        let clickGlowTint = EffectColoring.pickedTint(
+            mode: glowColorMode,
+            palette: glowPalette,
+            roll: colorRoll()
+        )
+        glowTint = clickGlowTint
         bursts.append(
             ClickBurst(
                 position: position,
                 ageMs: 0,
                 diskRotation: Float.random(in: 0..<(2 * .pi)),
-                rings: rings
+                rings: rings,
+                diskTint: EffectColoring.pickedTint(
+                    mode: diskColorMode,
+                    palette: diskPalette,
+                    roll: colorRoll()
+                ),
+                ringTint: EffectColoring.pickedTint(
+                    mode: ringColorMode,
+                    palette: ringPalette,
+                    roll: colorRoll()
+                ),
+                glowTint: clickGlowTint
             )
         )
 
@@ -252,7 +313,7 @@ final class ParticleSystem {
             mode: particleColorMode,
             colorHex: particleColorHex,
             palette: particlePalette,
-            roll: particleTintRoll()
+            roll: colorRoll()
         )
     }
 

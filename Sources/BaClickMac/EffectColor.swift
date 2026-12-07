@@ -65,39 +65,136 @@ enum ColorHex {
     }
 }
 
+/// One preset color with a weight. Probability is 0...100; sampling
+/// normalizes across entries with weight > 0, same as SVG theme picks.
+struct WeightedColor: Codable, Equatable, Identifiable {
+    var id: String
+    var hex: String
+    var probability: Float
+
+    static let probabilityMin: Float = 0
+    static let probabilityMax: Float = 100
+    static let defaultProbability: Float = 100
+
+    init(
+        id: String = UUID().uuidString,
+        hex: String,
+        probability: Float = WeightedColor.defaultProbability
+    ) {
+        self.id = id
+        self.hex = hex
+        self.probability = min(max(probability, Self.probabilityMin), Self.probabilityMax)
+    }
+
+    init(from decoder: Decoder) throws {
+        if let hex = try? decoder.singleValueContainer().decode(String.self) {
+            self.init(hex: ColorHex.normalize(hex) ?? hex)
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let hex = try c.decodeIfPresent(String.self, forKey: .hex) ?? ColorHex.white
+        self.init(
+            id: try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString,
+            hex: ColorHex.normalize(hex) ?? hex,
+            probability: try c.decodeIfPresent(Float.self, forKey: .probability) ?? Self.defaultProbability
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(hex, forKey: .hex)
+        try c.encode(probability, forKey: .probability)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, hex, probability
+    }
+}
+
+enum WeightedColorSampler {
+    /// Weighted pick. `roll` is in 0..<1. Returns nil when nothing is usable
+    /// so callers fall back to the original BA color.
+    static func pickHex(_ entries: [WeightedColor], roll: Float) -> String? {
+        let active = entries.compactMap { entry -> (hex: String, weight: Float)? in
+            guard entry.probability > 0, let hex = ColorHex.normalize(entry.hex) else { return nil }
+            return (hex, entry.probability)
+        }
+        guard !active.isEmpty else { return nil }
+        let total = active.reduce(Float(0)) { $0 + $1.weight }
+        guard total > 0 else { return nil }
+        var remaining = min(max(roll, 0), 0.999_999) * total
+        for item in active {
+            remaining -= item.weight
+            if remaining < 0 {
+                return item.hex
+            }
+        }
+        return active.last?.hex
+    }
+}
+
 enum TrailColorMode: String, CaseIterable {
     case original
     case solid
     case gradient
+    case random
+    case randomHue
 }
 
 enum ParticleColorMode: String, CaseIterable {
     case original
     case single
     case gradient
-    case palette
+    case random
     case randomHue
+
+    /// 1.3.0 stored equal-weight palettes as `palette`.
+    static func normalize(_ raw: String) -> String {
+        raw == "palette" ? ParticleColorMode.random.rawValue : raw
+    }
 }
 
 enum EffectColoring {
+    static func isRandomMode(_ mode: String) -> Bool {
+        mode == TrailColorMode.random.rawValue
+            || ParticleColorMode.normalize(mode) == ParticleColorMode.random.rawValue
+    }
+
+    static func isRandomHueMode(_ mode: String) -> Bool {
+        mode == TrailColorMode.randomHue.rawValue
+            || mode == ParticleColorMode.randomHue.rawValue
+    }
+
+    /// Weighted palette or random hue: a color is sampled per spawn / trail point.
+    static func isSampledMode(_ mode: String) -> Bool {
+        isRandomMode(mode) || isRandomHueMode(mode)
+    }
+
+    /// nil means use the original BA keyframes.
+    static func pickedTint(mode: String, palette: [WeightedColor], roll: Float) -> SIMD3<Float>? {
+        if isRandomHueMode(mode) {
+            return hsvBytes(h: min(max(roll, 0), 0.999_999), s: 0.72, v: 1)
+        }
+        guard isRandomMode(mode) else { return nil }
+        guard let hex = WeightedColorSampler.pickHex(palette, roll: roll) else { return nil }
+        return ColorHex.bytes255(hex)
+    }
+
     /// nil means use the original BA keyframes.
     static func shardTint(
         mode: String,
         colorHex: String,
-        palette: [String],
+        palette: [WeightedColor],
         roll: Float
     ) -> SIMD3<Float>? {
-        switch ParticleColorMode(rawValue: mode) {
+        switch ParticleColorMode(rawValue: ParticleColorMode.normalize(mode)) {
         case .single:
             return ColorHex.bytes255(colorHex)
         case .gradient:
             return nil
-        case .palette:
-            let active = palette.filter { !$0.isEmpty }
-            guard !active.isEmpty else { return nil }
-            let t = min(max(roll, 0), 0.999_999)
-            let index = min(Int(t * Float(active.count)), active.count - 1)
-            return ColorHex.bytes255(active[index])
+        case .random:
+            return pickedTint(mode: ParticleColorMode.random.rawValue, palette: palette, roll: roll)
         case .randomHue:
             return hsvBytes(h: min(max(roll, 0), 0.999_999), s: 0.72, v: 1)
         case .original, .none:
@@ -131,7 +228,7 @@ enum EffectColoring {
             let b = ColorHex.bytes255(endHex)
             let u = min(max(t, 0), 1)
             return a + (b - a) * u
-        case .original, .none:
+        case .random, .randomHue, .original, .none:
             return original
         }
     }
@@ -147,9 +244,64 @@ enum EffectColoring {
             return (c, c)
         case .gradient:
             return (ColorHex.parse(startHex), ColorHex.parse(endHex))
-        case .original, .none:
+        case .random, .randomHue, .original, .none:
             return (originalBloomInner, originalBloomInner)
         }
+    }
+
+    /// Overlay mix toward the uniform glow tint. Sampled glow keeps the HDR
+    /// scene colors (a hue gradient along the trail) instead of flattening.
+    static func bloomTintMix(mode: String) -> Float {
+        isSampledMode(mode) ? 0 : bloomMix
+    }
+
+    static func hsv(of bytes255: SIMD3<Float>) -> (h: Float, s: Float, v: Float) {
+        let r = min(max(bytes255.x / 255, 0), 1)
+        let g = min(max(bytes255.y / 255, 0), 1)
+        let b = min(max(bytes255.z / 255, 0), 1)
+        let maxv = max(r, max(g, b))
+        let minv = min(r, min(g, b))
+        let delta = maxv - minv
+        var h: Float = 0
+        if delta > 0.0001 {
+            if maxv == r {
+                h = (g - b) / delta + (g < b ? 6 : 0)
+            } else if maxv == g {
+                h = (b - r) / delta + 2
+            } else {
+                h = (r - g) / delta + 4
+            }
+            h /= 6
+        }
+        let s = maxv <= 0.0001 ? 0 : delta / maxv
+        return (h, s, maxv)
+    }
+
+    static func shortestHueDelta(_ from: Float, _ to: Float) -> Float {
+        var delta = to - from
+        if delta > 0.5 { delta -= 1 }
+        if delta < -0.5 { delta += 1 }
+        return delta
+    }
+
+    /// Hue-arc lerp in 0...255. Keeps saturation so red→cyan does not go gray.
+    static func lerpHueBytes(_ a: SIMD3<Float>, _ b: SIMD3<Float>, t: Float) -> SIMD3<Float> {
+        let u = min(max(t, 0), 1)
+        let ha = hsv(of: a)
+        let hb = hsv(of: b)
+        var h = ha.h + shortestHueDelta(ha.h, hb.h) * u
+        if h < 0 { h += 1 }
+        if h >= 1 { h -= 1 }
+        let s = ha.s + (hb.s - ha.s) * u
+        let v = ha.v + (hb.v - ha.v) * u
+        return hsvBytes(h: h, s: s, v: v)
+    }
+
+    /// Quads along a trail segment. Opposite hues need more steps so GPU RGB
+    /// interpolation does not collapse through gray.
+    static func hueGradientSteps(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Int {
+        let delta = abs(shortestHueDelta(hsv(of: a).h, hsv(of: b).h))
+        return max(1, min(16, Int(ceil(delta * 16))))
     }
 
     static func hsvBytes(h: Float, s: Float, v: Float) -> SIMD3<Float> {

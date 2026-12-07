@@ -127,6 +127,66 @@ func testParticleSystem() {
     let doubled = ParticleSystem.shardDrawSize(spawnedSize: 10, progress: 0.5, triangleScale: 2.0)
     expect(approx(doubled, base * 2), "triangleScale 2 doubles shard draw size")
     expect(approx(ParticleSystem.shardDrawSize(spawnedSize: 10, progress: 0.5, triangleScale: 0), 0), "triangleScale 0 hides shards")
+
+    let red = WeightedColor(hex: "#FF0000", probability: 25)
+    let green = WeightedColor(hex: "#00FF00", probability: 75)
+    let blue = WeightedColor(hex: "#0000FF", probability: 100)
+    let psColor = ParticleSystem()
+    psColor.setViewportHeight(1080)
+    psColor.diskColorMode = TrailColorMode.random.rawValue
+    psColor.ringColorMode = TrailColorMode.random.rawValue
+    psColor.glowColorMode = TrailColorMode.random.rawValue
+    psColor.particleColorMode = ParticleColorMode.random.rawValue
+    psColor.diskPalette = [red]
+    psColor.ringPalette = [green]
+    psColor.glowPalette = [blue]
+    psColor.particlePalette = [red]
+    psColor.colorRoll = { 0.1 }
+    psColor.addClick(at: SIMD2(4, 4))
+    psColor.update(now: 5000)
+    expect(psColor.bursts[0].diskTint != nil && approx(psColor.bursts[0].diskTint!.x, 255), "disk random tint is independent")
+    expect(psColor.bursts[0].ringTint != nil && approx(psColor.bursts[0].ringTint!.y, 255), "ring random tint is independent")
+    expect(psColor.glowTint != nil && approx(psColor.glowTint!.z, 255), "glow random tint is independent")
+    expect(psColor.shards.allSatisfy { $0.tint != nil && approx($0.tint!.x, 255) }, "particle random tint is independent")
+
+    let psTrail = ParticleSystem()
+    psTrail.setViewportHeight(1080)
+    psTrail.trailColorMode = TrailColorMode.random.rawValue
+    psTrail.glowColorMode = TrailColorMode.random.rawValue
+    psTrail.trailPalette = [red, green]
+    psTrail.glowPalette = [red, green]
+    psTrail.colorRoll = { 0.1 }
+    psTrail.addTrailPoint(at: SIMD2(0, 0))
+    expect(psTrail.trail[0].tint != nil && approx(psTrail.trail[0].tint!.x, 255), "first trail point picks by weight")
+    expect(psTrail.trail[0].glowTint != nil && approx(psTrail.trail[0].glowTint!.x, 255), "first trail point also samples glow")
+    expect(psTrail.glowTint != nil && approx(psTrail.glowTint!.x, 255), "stroke start keeps the first glow sample")
+    psTrail.colorRoll = { 0.9 }
+    psTrail.addTrailPoint(at: SIMD2(0, 80))
+    expect(psTrail.trail[1].tint != nil && approx(psTrail.trail[1].tint!.y, 255), "later trail points can pick another color")
+    expect(psTrail.trail[1].glowTint != nil && approx(psTrail.trail[1].glowTint!.y, 255), "later glow samples are independent per point")
+    expect(psTrail.glowTint != nil && approx(psTrail.glowTint!.x, 255), "held glow tint stays the stroke-start sample")
+    psTrail.clear()
+    expect(psTrail.glowTint == nil, "clear drops the held glow tint")
+    psTrail.addTrailPoint(at: SIMD2(10, 10))
+    expect(psTrail.glowTint != nil && approx(psTrail.glowTint!.y, 255), "a new trail stroke samples glow again")
+
+    let psHue = ParticleSystem()
+    psHue.setViewportHeight(1080)
+    psHue.trailColorMode = TrailColorMode.randomHue.rawValue
+    psHue.glowColorMode = TrailColorMode.randomHue.rawValue
+    psHue.diskColorMode = TrailColorMode.randomHue.rawValue
+    psHue.ringColorMode = TrailColorMode.randomHue.rawValue
+    psHue.colorRoll = { 0 }
+    psHue.addTrailPoint(at: SIMD2(0, 0))
+    psHue.colorRoll = { 0.5 }
+    psHue.addTrailPoint(at: SIMD2(0, 80))
+    expect(psHue.trail[0].tint != nil && approx(psHue.trail[0].tint!.x, 255, 1), "randomHue trail starts near red")
+    expect(psHue.trail[1].glowTint != nil && approx(psHue.trail[1].glowTint!.z, 255, 1), "randomHue glow can land on a distant hue")
+    psHue.addClick(at: SIMD2(3, 3))
+    psHue.update(now: 8000)
+    expect(psHue.bursts[0].diskTint != nil, "disk randomHue tints the click")
+    expect(psHue.bursts[0].ringTint != nil, "ring randomHue tints the click")
+    expect(psHue.bursts[0].glowTint != nil, "click also samples a glow hue")
 }
 
 // MARK: - SettingsStore reset to defaults
@@ -212,6 +272,22 @@ func testSettingsStore() {
     store.binding(\.triangleScale).wrappedValue = 1.5
     expect(approx(store.model.triangleScale, 1.5), "triangleScale binding writes through")
 
+    store.addPaletteColor(\.trailPalette, defaultHex: "#FF0000")
+    expect(store.model.trailPalette.count == 1, "addPaletteColor appends")
+    expect(store.model.trailPalette[0].hex == "#FF0000", "addPaletteColor uses the given hex")
+    let trailColorId = store.model.trailPalette[0].id
+    store.paletteHexBinding(\.trailPalette, id: trailColorId).wrappedValue = "#00FF00"
+    expect(store.model.trailPalette[0].hex == "#00FF00", "palette hex binding writes through")
+    store.paletteProbabilityBinding(\.trailPalette, id: trailColorId).wrappedValue = 40
+    expect(approx(store.model.trailPalette[0].probability, 40), "palette probability writes through")
+    store.paletteProbabilityBinding(\.trailPalette, id: trailColorId).wrappedValue = 200
+    expect(approx(store.model.trailPalette[0].probability, 100), "palette probability clamps to 100")
+    store.addPaletteColor(\.glowPalette, defaultHex: "#0000FF")
+    expect(store.model.glowPalette.count == 1 && store.model.trailPalette.count == 1, "each part has its own palette")
+    store.removePaletteColor(\.trailPalette, id: trailColorId)
+    expect(store.model.trailPalette.isEmpty, "removePaletteColor drops the entry")
+    expect(store.model.glowPalette.count == 1, "removing one palette leaves the others")
+
     // persist writes JSON to the cwd settings.json (persistURL picks it).
     try? "{}".write(to: tmp.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
     store.persist()
@@ -262,10 +338,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.5.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 5, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.4.0") == 1, "1.5.0 is after 1.4.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.5.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.7.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 7, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.6.0") == 1, "1.7.0 is after 1.6.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.7.0 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -786,9 +862,25 @@ func testFXSettings() {
     expect(decoded5.shardFlickerEnabled == false, "shardFlickerEnabled decodes")
     expect(decoded5.trailColorMode == "gradient", "trailColorMode decodes")
     expect(decoded5.trailColor == "#FF00AA", "trailColor decodes")
-    expect(decoded5.particlePalette == ["#AABBCC"], "particlePalette decodes")
+    expect(decoded5.particleColorMode == ParticleColorMode.random.rawValue, "legacy palette mode becomes random")
+    expect(decoded5.particlePalette.count == 1, "legacy particlePalette string array decodes")
+    expect(decoded5.particlePalette[0].hex == "#AABBCC", "legacy palette hex is kept")
+    expect(approx(decoded5.particlePalette[0].probability, 100), "legacy palette weight defaults to 100")
     let roundtrip5 = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded5))
     expect(roundtrip5.trailColorEnd == "#00FF00", "trail colors round-trip")
+    expect(roundtrip5.particleColorMode == "random", "palette mode round-trips as random")
+    expect(roundtrip5.particlePalette[0].hex == "#AABBCC", "legacy palette hex round-trips")
+
+    let fragmentPalettes = Data("{\"trailColorMode\":\"random\",\"trailPalette\":[{\"hex\":\"#FF0000\",\"probability\":25},{\"hex\":\"#00FF00\",\"probability\":75}],\"glowColorMode\":\"random\",\"glowPalette\":[{\"hex\":\"#0000FF\",\"probability\":100}],\"diskPalette\":[{\"hex\":\"#112233\",\"probability\":40}],\"ringPalette\":[{\"hex\":\"#445566\",\"probability\":60}]}".utf8)
+    let decodedPalettes = try! JSONDecoder().decode(FXSettings.self, from: fragmentPalettes)
+    expect(decodedPalettes.trailColorMode == TrailColorMode.random.rawValue, "trail random mode decodes")
+    expect(decodedPalettes.trailPalette.count == 2, "trailPalette decodes")
+    expect(approx(decodedPalettes.trailPalette[0].probability, 25), "trailPalette weight")
+    expect(decodedPalettes.glowPalette[0].hex == "#0000FF", "glowPalette hex")
+    expect(decodedPalettes.diskPalette[0].hex == "#112233", "diskPalette hex")
+    expect(decodedPalettes.ringPalette[0].hex == "#445566", "ringPalette hex")
+    let roundtripPalettes = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decodedPalettes))
+    expect(approx(roundtripPalettes.trailPalette[1].probability, 75), "trailPalette round-trips")
 
     let fragmentParts = Data("{\"glowColorMode\":\"gradient\",\"glowColor\":\"#112233\",\"diskLifetimeMs\":120,\"ringLifetimeMs\":900,\"clickShardLifetimeMs\":400,\"shardFlickerDuration\":0.4,\"shardFlickerFrequency\":8,\"particleColorMode\":\"gradient\",\"particleColorEnd\":\"#ABCDEF\",\"diskColorMode\":\"solid\",\"diskColor\":\"#FF0000\"}".utf8)
     let decodedParts = try! JSONDecoder().decode(FXSettings.self, from: fragmentParts)
@@ -928,7 +1020,9 @@ func testBloomCompositeVisibleOnWhite() {
     expect(onBlack.z > onBlack.x, "halo on black stays cyan, not navy")
 
     expect(ShaderSource.source.contains("float4(n * a, a)"), "bloom_add_fragment uses src-over alpha")
-    expect(ShaderSource.source.contains("mix(n, tint, 0.45)"), "bloom mix amount stays 0.45")
+    expect(ShaderSource.source.contains("mix(n, tint, bloomTintMix)"), "bloom tint mix is a shader uniform")
+    expect(approx(EffectColoring.bloomTintMix(mode: "original"), 0.45), "original glow keeps mix 0.45")
+    expect(approx(EffectColoring.bloomTintMix(mode: "randomHue"), 0), "sampled glow keeps HDR scene colors")
     expect(ShaderSource.source.contains("bloomInner"), "bloom inner tint is a shader uniform")
     expect(!ShaderSource.source.contains("desktopVisibleTint"), "window fragments keep original rendering")
 
@@ -950,9 +1044,12 @@ func testEffectColoring() {
     expect(EffectColoring.shardTint(mode: "original", colorHex: "#FF0000", palette: [], roll: 0.2) == nil, "original mode has no tint")
     let single = EffectColoring.shardTint(mode: "single", colorHex: "#FF0000", palette: [], roll: 0.2)
     expect(single != nil && approx(single!.x, 255), "single mode uses the picked color")
-    let fromSet = EffectColoring.shardTint(mode: "palette", colorHex: "#000000", palette: ["#00FF00"], roll: 0.1)
-    expect(fromSet != nil && approx(fromSet!.y, 255), "palette mode picks a set color")
-    expect(EffectColoring.shardTint(mode: "palette", colorHex: "#FF0000", palette: [], roll: 0.1) == nil, "empty palette falls back")
+    let green = [WeightedColor(hex: "#00FF00", probability: 100)]
+    let fromSet = EffectColoring.shardTint(mode: "palette", colorHex: "#000000", palette: green, roll: 0.1)
+    expect(fromSet != nil && approx(fromSet!.y, 255), "legacy palette mode picks a set color")
+    let fromRandom = EffectColoring.shardTint(mode: "random", colorHex: "#000000", palette: green, roll: 0.1)
+    expect(fromRandom != nil && approx(fromRandom!.y, 255), "random mode picks a set color")
+    expect(EffectColoring.shardTint(mode: "random", colorHex: "#FF0000", palette: [], roll: 0.1) == nil, "empty palette falls back")
 
     let original = SIMD3<Float>(0, 160, 255)
     let solid = EffectColoring.trailColor(mode: "solid", headHex: "#FF0000", tailHex: "#0000FF", original: original, t: 0.5)
@@ -983,6 +1080,40 @@ func testEffectColoring() {
     expect(approx(glow.inner.x, 0.6) && approx(glow.inner.z, 1), "original glow tint is cyan")
     let glowSolid = EffectColoring.bloomTints(mode: "solid", startHex: "#FF0000", endHex: "#00FF00")
     expect(approx(glowSolid.inner.x, 1) && approx(glowSolid.outer.x, 1), "solid glow uses start for inner and outer")
+
+    let mixed = [
+        WeightedColor(hex: "#FF0000", probability: 25),
+        WeightedColor(hex: "#00FF00", probability: 75)
+    ]
+    expect(WeightedColorSampler.pickHex([], roll: 0.5) == nil, "empty weighted list falls back")
+    expect(
+        WeightedColorSampler.pickHex([WeightedColor(hex: "#FF0000", probability: 0)], roll: 0.1) == nil,
+        "zero-weight entries are skipped"
+    )
+    expect(WeightedColorSampler.pickHex(mixed, roll: 0) == "#FF0000", "roll 0 picks first weight")
+    expect(WeightedColorSampler.pickHex(mixed, roll: 0.2) == "#FF0000", "roll inside first weight")
+    expect(WeightedColorSampler.pickHex(mixed, roll: 0.3) == "#00FF00", "roll into second weight")
+    expect(EffectColoring.isRandomMode("random"), "random is a random mode")
+    expect(EffectColoring.isRandomMode("palette"), "legacy palette is a random mode")
+    expect(!EffectColoring.isRandomMode("solid"), "solid is not a random mode")
+    let picked = EffectColoring.pickedTint(mode: "random", palette: mixed, roll: 0.3)
+    expect(picked != nil && approx(picked!.y, 255), "pickedTint uses the weighted hex")
+    expect(EffectColoring.pickedTint(mode: "solid", palette: mixed, roll: 0.3) == nil, "pickedTint ignores non-random modes")
+    expect(EffectColoring.isRandomHueMode("randomHue"), "randomHue is recognized")
+    expect(EffectColoring.isSampledMode("randomHue"), "randomHue is a sampled mode")
+    expect(EffectColoring.isSampledMode("random"), "weighted random is a sampled mode")
+    let hueRed = EffectColoring.pickedTint(mode: "randomHue", palette: [], roll: 0)
+    expect(hueRed != nil && approx(hueRed!.x, 255, 1), "randomHue roll 0 is red")
+    let hueCyan = EffectColoring.hsvBytes(h: 0.499, s: 0.72, v: 1)
+    let rgbMid = (hueRed! + hueCyan) * 0.5
+    expect(
+        approx(rgbMid.x, rgbMid.y, 20) && approx(rgbMid.y, rgbMid.z, 20),
+        "RGB lerp of opposite hues collapses toward gray"
+    )
+    let hueMid = EffectColoring.lerpHueBytes(hueRed!, hueCyan, t: 0.5)
+    expect(hueMid.y > hueMid.x + 40 && hueMid.y > hueMid.z + 40, "hue lerp of red→cyan stays saturated")
+    expect(EffectColoring.hueGradientSteps(hueRed!, hueCyan) >= 8, "opposite hues subdivide the trail segment")
+    expect(EffectColoring.hueGradientSteps(hueRed!, hueRed!) == 1, "identical hues stay one quad")
 }
 
 func testDisabledApps() {

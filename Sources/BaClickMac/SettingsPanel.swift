@@ -84,7 +84,9 @@ struct SettingsPanelView: View {
                 startTitle: L10n.t("trailColor"),
                 endTitle: L10n.t("trailColorEnd"),
                 start: store.hexStringBinding(\.trailColor),
-                end: store.hexStringBinding(\.trailColorEnd)
+                end: store.hexStringBinding(\.trailColorEnd),
+                palette: \.trailPalette,
+                defaultHex: store.model.trailColor
             )
             partColorBlock(
                 title: L10n.t("glowColorSection"),
@@ -92,7 +94,9 @@ struct SettingsPanelView: View {
                 startTitle: L10n.t("glowColor"),
                 endTitle: L10n.t("glowColorEnd"),
                 start: store.hexStringBinding(\.glowColor),
-                end: store.hexStringBinding(\.glowColorEnd)
+                end: store.hexStringBinding(\.glowColorEnd),
+                palette: \.glowPalette,
+                defaultHex: store.model.glowColor
             )
             Text(L10n.t("glowColorHelp"))
                 .font(.caption)
@@ -113,7 +117,9 @@ struct SettingsPanelView: View {
                 startTitle: L10n.t("diskColor"),
                 endTitle: L10n.t("diskColorEnd"),
                 start: store.hexStringBinding(\.diskColor),
-                end: store.hexStringBinding(\.diskColorEnd)
+                end: store.hexStringBinding(\.diskColorEnd),
+                palette: \.diskPalette,
+                defaultHex: store.model.diskColor
             )
 
             Text(L10n.t("clickRingSection"))
@@ -129,7 +135,9 @@ struct SettingsPanelView: View {
                 startTitle: L10n.t("ringColor"),
                 endTitle: L10n.t("ringColorEnd"),
                 start: store.hexStringBinding(\.ringColor),
-                end: store.hexStringBinding(\.ringColorEnd)
+                end: store.hexStringBinding(\.ringColorEnd),
+                palette: \.ringPalette,
+                defaultHex: store.model.ringColor
             )
 
             Text(L10n.t("particleColorSection"))
@@ -143,7 +151,7 @@ struct SettingsPanelView: View {
                 Text(L10n.t("colorModeOriginal")).tag(ParticleColorMode.original.rawValue)
                 Text(L10n.t("colorModeSolid")).tag(ParticleColorMode.single.rawValue)
                 Text(L10n.t("colorModeGradient")).tag(ParticleColorMode.gradient.rawValue)
-                Text(L10n.t("colorModePalette")).tag(ParticleColorMode.palette.rawValue)
+                Text(L10n.t("colorModeRandom")).tag(ParticleColorMode.random.rawValue)
                 Text(L10n.t("colorModeRandomHue")).tag(ParticleColorMode.randomHue.rawValue)
             }
             .labelsHidden()
@@ -154,20 +162,8 @@ struct SettingsPanelView: View {
             if store.model.particleColorMode == ParticleColorMode.gradient.rawValue {
                 HexColorRow(title: L10n.t("particleColorEnd"), hex: store.hexStringBinding(\.particleColorEnd))
             }
-            if store.model.particleColorMode == ParticleColorMode.palette.rawValue {
-                ForEach(Array(store.model.particlePalette.enumerated()), id: \.offset) { item in
-                    HStack {
-                        HexColorRow(title: L10n.t("particleColor"), hex: store.paletteHexBinding(item.offset))
-                        Button(L10n.t("removePaletteColor")) {
-                            store.removePaletteColor(at: item.offset)
-                        }
-                        .controlSize(.mini)
-                    }
-                }
-                Button(L10n.t("addPaletteColor")) {
-                    store.addPaletteColor()
-                }
-                .controlSize(.small)
+            if EffectColoring.isRandomMode(store.model.particleColorMode) {
+                randomPaletteEditor(palette: \.particlePalette, defaultHex: store.model.particleColor)
             }
 
             Divider()
@@ -358,21 +354,66 @@ struct SettingsPanelView: View {
         startTitle: String,
         endTitle: String,
         start: Binding<String>,
-        end: Binding<String>
+        end: Binding<String>,
+        palette: WritableKeyPath<FXSettings, [WeightedColor]>,
+        defaultHex: String
     ) -> some View {
         Text(title)
         Picker(title, selection: mode) {
             Text(L10n.t("colorModeOriginal")).tag(TrailColorMode.original.rawValue)
             Text(L10n.t("colorModeSolid")).tag(TrailColorMode.solid.rawValue)
             Text(L10n.t("colorModeGradient")).tag(TrailColorMode.gradient.rawValue)
+            Text(L10n.t("colorModeRandom")).tag(TrailColorMode.random.rawValue)
+            Text(L10n.t("colorModeRandomHue")).tag(TrailColorMode.randomHue.rawValue)
         }
         .labelsHidden()
-        if mode.wrappedValue != TrailColorMode.original.rawValue {
+        if mode.wrappedValue == TrailColorMode.solid.rawValue {
             HexColorRow(title: startTitle, hex: start)
         }
         if mode.wrappedValue == TrailColorMode.gradient.rawValue {
+            HexColorRow(title: startTitle, hex: start)
             HexColorRow(title: endTitle, hex: end)
         }
+        if EffectColoring.isRandomMode(mode.wrappedValue) {
+            randomPaletteEditor(palette: palette, defaultHex: defaultHex)
+        }
+    }
+
+    @ViewBuilder
+    private func randomPaletteEditor(
+        palette: WritableKeyPath<FXSettings, [WeightedColor]>,
+        defaultHex: String
+    ) -> some View {
+        if store.model[keyPath: palette].isEmpty {
+            Text(L10n.t("colorRandomEmpty"))
+                .font(.caption)
+                .foregroundColor(.secondary)
+        } else {
+            ForEach(store.model[keyPath: palette]) { entry in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        HexColorRow(
+                            title: L10n.t("colorEntry"),
+                            hex: store.paletteHexBinding(palette, id: entry.id)
+                        )
+                        Button(L10n.t("removePaletteColor")) {
+                            store.removePaletteColor(palette, id: entry.id)
+                        }
+                        .controlSize(.mini)
+                    }
+                    slider(
+                        L10n.t("themeProbability"),
+                        value: store.paletteProbabilityBinding(palette, id: entry.id),
+                        range: WeightedColor.probabilityMin...WeightedColor.probabilityMax,
+                        decimals: 0
+                    )
+                }
+            }
+        }
+        Button(L10n.t("addPaletteColor")) {
+            store.addPaletteColor(palette, defaultHex: defaultHex)
+        }
+        .controlSize(.small)
     }
 }
 

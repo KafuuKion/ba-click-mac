@@ -8,6 +8,14 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 
 它为所有已连接屏幕创建透明、无边框、**可点击穿透**的覆盖层。全局鼠标事件通过 AppKit 的全局事件监听器收集，并按光标所在显示器分发给对应覆盖层；Metal 使用从 `ba-click-fx` 解包出的**原始游戏贴图**（`Circle_01` / `Ring3` / `Triangle_02_1` / `Trail_03`）渲染粒子与光迹，并移植了 **MXFinalBloom** 辉光。
 
+This is the **KafuuKion** fork of [HarryHello/ba-click-mac](https://github.com/HarryHello/ba-click-mac). Current version **1.7.0**. Compare with upstream: [HarryHello/ba-click-mac `main`…this fork](https://github.com/HarryHello/ba-click-mac/compare/main...KafuuKion:ba-click-mac:main).
+
+这是 [HarryHello/ba-click-mac](https://github.com/HarryHello/ba-click-mac) 的 **KafuuKion** fork。当前版本 **1.7.0**。与上游对比：[HarryHello/ba-click-mac 的 `main`…本fork](https://github.com/HarryHello/ba-click-mac/compare/main...KafuuKion:ba-click-mac:main)。
+
+Relative to upstream, this fork adds: reopen-to-settings, screenshot/Snipaste-friendly overlays (window level 103), per-part colors (trail / glow / disk / ring / particles) with solid, gradient, weighted random, and random hue, sparkle timing, SVG particle themes, disable-while-apps-run, color well + hex, and in-app updates pointed at this repo. Homebrew cask still uses the upstream tap.
+
+相对上游，本fork增加：重复启动呼出设置、截图/Snipaste友好叠层（window level 103）、尾迹/外发光/圆盘/弧光/粒子各自配色（单色、渐变、带概率的颜色随机、随机色相）、闪烁时长与频率、SVG主题粒子、指定应用运行时禁用、系统颜色选择器与hex输入、更新地址指向本仓库。Homebrew cask仍走上游tap。
+
 ---
 
 ## Features / 功能
@@ -16,12 +24,12 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 |---|---|---|
 | Overlay | Transparent click-through overlays on all attached screens; never steals focus | 所有屏幕透明可穿透覆盖层；从不抢占焦点 |
 | Click effect | Center disk → two arcs (弧光) from random sides spread/converge → disk fades → arcs shrink; flying shards | 中心圆盘 → 随机两侧弧光相向扩散/汇聚 → 圆盘消失 → 弧光收缩；飞散碎片 |
-| Trail | Cursor trail with width taper (tail thins, color stays constant) | 鼠标光迹，尾部收细（颜色不变） |
-| Glow | Ported original `MXFinalBloom` (multi-level pyramid, prefilter → downsample → upsample → additive). The halo src-overs as a light cyan tint so it stays visible on white without a muddy navy sheet. | 移植原版`MXFinalBloom`（多级金字塔：预过滤→降采样→升采样→叠加）。外发光用偏亮青色src-over，白底上仍可见，不会变成脏蓝雾。 |
+| Trail | Cursor trail with width taper. Color: original / solid / gradient / weighted random / random hue. Neighboring samples are joined with a gradient. | 鼠标光迹，尾部收细。颜色：默认 / 单色 / 渐变 / 颜色随机 / 随机色相。相邻采样点用渐变连接。 |
+| Glow | Ported original `MXFinalBloom` (multi-level pyramid, prefilter → downsample → upsample → overlay). Independent of the trail ribbon. Default halo is a light cyan src-over tint so it stays visible on white. Same color modes as the trail; random / random hue lerp along the path. | 移植原版`MXFinalBloom`（多级金字塔：预过滤→降采样→升采样→叠回）。和尾迹条带分开配色。默认外发光是偏亮青色src-over，白底上仍可见。颜色方式和尾迹相同；颜色随机 / 随机色相沿路径渐变。 |
 | Fullscreen | NSPanel (`fullScreenAuxiliary`) is carried into fullscreen apps' Spaces automatically — works over QQ / Chrome fullscreen video | NSPanel（`fullScreenAuxiliary`）自动进入全屏应用的 Space —— QQ / Chrome 全屏视频下均正常 |
 | Live tuning | The panel applies changes live (persisted to `settings.json`); the file itself is read at launch, partial files allowed | 面板实时调参（防抖写入 `settings.json`）；配置文件本身在启动时读取，允许只写要改的键 |
 | Power saving | Stops rendering when idle; no GPU work behind hidden fullscreen (`showInFullscreen=false`) | 闲置时停止渲染；隐藏全屏时不产生 GPU 开销（`showInFullscreen=false`） |
-| Management panel | Apple-native panel via the menu bar icon: effect on/off, launch at login, trail mode/thickness/glow/color, click size/brightness/opacity, particle size/opacity/sparkle/color, SVG particle themes with per-asset size and rotation, refresh rate, right/middle-click toggles, power-saver toggle, force topmost, click statistics, auto update check, update status with the running version, reset to defaults, language selector | 菜单栏图标打开的Apple原生管理面板：效果开关、开机自启、仅接通电源时启用、强制置顶、尾迹模式/粗细/辉光/颜色、点击大小/亮度/透明度、粒子大小/不透明度/闪烁/颜色、带尺寸和旋转校准的SVG主题粒子、刷新率、右键/中键开关、点击统计、自动检测更新、检查更新 + GitHub仓库（状态栏常显当前版本号）、恢复默认设置、语言选择 |
+| Management panel | Apple-native panel via the menu bar icon: effect on/off, launch at login, trail mode/thickness/glow, per-part colors (trail / glow / disk / ring / particles) with color well + hex, weighted random with per-color probability, random hue, sparkle duration/frequency, click-part duration, click size/brightness/opacity, particle size/opacity, SVG particle themes with per-asset size and rotation, refresh rate, right/middle-click toggles, power-saver, disable-while-apps-run, click statistics, auto update check, update status with the running version, reset to defaults, language selector | 菜单栏图标打开的Apple原生管理面板：效果开关、开机自启、仅接通电源时启用、尾迹模式/粗细/辉光、尾迹/外发光/圆盘/弧光/粒子各自配色（系统颜色选择器 + hex、带概率的颜色随机、随机色相）、闪烁时长与频率、点击各部分持续时间、点击大小/亮度/透明度、粒子大小/不透明度、带尺寸和旋转校准的SVG主题粒子、刷新率、右键/中键开关、指定应用运行时禁用、点击统计、自动检测更新、检查更新 + GitHub仓库（状态栏常显当前版本号）、恢复默认设置、语言选择 |
 | Repeated launch | Opening the app again while it is running brings the existing settings panel forward instead of starting a second overlay | 应用已运行时再次打开会呼出已有设置面板，不会叠加第二个覆盖层 |
 | Screenshot friendly | The effect is excluded from screenshots and recordings; the overlay level is skipped by Snipaste's window detector, and while the macOS built-in capture UI is open the overlays step out so its window picker reaches the app underneath | 特效不进入截图和录屏；叠层层级会被 Snipaste 的窗口识别跳过，系统自带截图工具打开时覆盖层临时让出窗口栈，窗口截图能选到下方真实应用 |
 | i18n | Chinese/English/Japanese UI with a language selector in the panel (auto-detect by default) | 中/英/日三语界面，面板内置语言选择器（默认跟随系统） |
@@ -96,6 +104,10 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 - ✅ Disable effects while listed apps are running (file picker or drag a `.app` onto the list)
 
   在指定应用运行时禁用特效（系统文件选择或把`.app`拖进列表）
+
+- ✅ Per-part colors (trail, glow, disk, ring, particles): original / solid / gradient / weighted random / random hue; trail and glow lerp between neighboring samples
+
+  尾迹、外发光、圆盘、弧光、粒子各自配色：默认 / 单色 / 渐变 / 颜色随机 / 随机色相；尾迹和外发光在相邻采样点之间用渐变连接
 
 - ✅ Launch at login
 
@@ -225,21 +237,25 @@ The app reads `settings.json` from the **current working directory**, the **exec
 | `shardFlickerEnabled` | `true` | Original shard alpha flicker; off = smooth fade / 粒子闪烁；关闭后只淡入淡出 |
 | `shardFlickerDuration` | `0.565` | Sparkle window as a fraction of particle life / 闪烁占粒子寿命的比例 |
 | `shardFlickerFrequency` | `3` | Sparkle dips per lifetime window / 一次寿命里闪多少次 |
-| `trailColorMode` | `original` | `original` / `solid` / `gradient` / 尾迹颜色：默认、单色、渐变 |
+| `trailColorMode` | `original` | `original` / `solid` / `gradient` / `random` / `randomHue` / 尾迹颜色：默认、单色、渐变、颜色随机、随机色相 |
 | `trailColor` | `#00A0FF` | Trail head/solid color / 尾迹（头或单色）颜色 |
 | `trailColorEnd` | `#003282` | Trail tail color when gradient / 尾迹末端颜色（渐变时） |
-| `glowColorMode` | `original` | Glow overlay tint, independent of the trail ribbon / 外发光颜色，和尾迹条带分开 |
+| `trailPalette` | `[]` | Weighted colors when trail mode is `random` / 尾迹颜色随机的色盘 |
+| `glowColorMode` | `original` | Glow overlay tint, independent of the trail ribbon. `random` / `randomHue` sample per trail point and lerp between them. / 外发光颜色，和尾迹条带分开。`random` / `randomHue`按路径点抽样并用渐变连接 |
 | `glowColor` | `#99E6FF` | Glow inner/solid color / 外发光内圈或单色 |
 | `glowColorEnd` | `#4DA6FF` | Glow outer color when gradient / 外发光外圈（渐变时） |
-| `diskColorMode` | `original` | Click disk color / 点击圆盘颜色 |
+| `glowPalette` | `[]` | Weighted colors when glow mode is `random` / 外发光颜色随机的色盘 |
+| `diskColorMode` | `original` | Click disk color (`original` / `solid` / `gradient` / `random` / `randomHue`) / 点击圆盘颜色 |
 | `diskLifetimeMs` | `200` | Click disk duration in ms / 圆盘持续时间（毫秒） |
-| `ringColorMode` | `original` | Click ring color / 点击弧光颜色 |
+| `diskPalette` | `[]` | Weighted colors when disk mode is `random` / 圆盘颜色随机的色盘 |
+| `ringColorMode` | `original` | Click ring color (`original` / `solid` / `gradient` / `random` / `randomHue`) / 点击弧光颜色 |
 | `ringLifetimeMs` | `600` | Click ring duration in ms / 弧光持续时间（毫秒） |
+| `ringPalette` | `[]` | Weighted colors when ring mode is `random` / 弧光颜色随机的色盘 |
 | `clickShardLifetimeMs` | `650` | Click particle duration in ms / 点击粒子持续时间（毫秒） |
-| `particleColorMode` | `original` | `original` / `single` / `gradient` / `palette` / `randomHue` / 粒子颜色：默认、单色、渐变、颜色集、随机色相 |
+| `particleColorMode` | `original` | `original` / `single` / `gradient` / `random` / `randomHue` / 粒子颜色：默认、单色、渐变、颜色随机、随机色相 |
 | `particleColor` | `#5FC5FF` | Particle solid or gradient start / 粒子单色或渐变起点 |
 | `particleColorEnd` | `#3D64FF` | Particle gradient end / 粒子渐变终点 |
-| `particlePalette` | `[]` | Hex colors for palette mode / 颜色集 |
+| `particlePalette` | `[]` | Weighted colors when particle mode is `random`. Legacy `["#RRGGBB"]` still loads. / 粒子颜色随机的色盘。旧的纯hex数组仍能读入。 |
 | `themeAssets` | `[]` | Imported SVGs that replace default particles. Each item has enable, probability 0–100, size 0–1000 (% of `triangleScale`), rotation degrees. Files live in `~/Library/Application Support/BA Click/themes/`, not in git. / 导入的SVG替换默认粒子。每项可启用、概率0至100、尺寸0至1000（相对`triangleScale`）、旋转角度。文件在`~/Library/Application Support/BA Click/themes/`，不进git。 |
 | `refreshRate` | `60` | Render refresh rate (30/60/120/240) / 渲染刷新率 |
 

@@ -307,6 +307,14 @@ final class Renderer: NSObject, MTKViewDelegate {
         particleSystem.particleColorMode = settings.particleColorMode
         particleSystem.particleColorHex = settings.particleColor
         particleSystem.particlePalette = settings.particlePalette
+        particleSystem.trailColorMode = settings.trailColorMode
+        particleSystem.trailPalette = settings.trailPalette
+        particleSystem.glowColorMode = settings.glowColorMode
+        particleSystem.glowPalette = settings.glowPalette
+        particleSystem.diskColorMode = settings.diskColorMode
+        particleSystem.diskPalette = settings.diskPalette
+        particleSystem.ringColorMode = settings.ringColorMode
+        particleSystem.ringPalette = settings.ringPalette
         particleSystem.diskLifetimeMs = Double(settings.diskLifetimeMs)
         particleSystem.ringLifetimeMs = Double(settings.ringLifetimeMs)
         particleSystem.clickShardLifetimeMs = Double(settings.clickShardLifetimeMs)
@@ -323,11 +331,23 @@ final class Renderer: NSObject, MTKViewDelegate {
         var triangleVertices: [TexturedVertex] = []
         var svgVertices: [String: [TexturedVertex]] = [:]
         var trailVertices: [TexturedVertex] = []
+        var sceneDiskVertices: [TexturedVertex] = []
+        var sceneRingVertices: [RingVertex] = []
+        var sceneTrailVertices: [TexturedVertex] = []
 
-        appendDisks(to: &diskVertices)
-        appendRings(to: &ringVertices)
+        appendDisks(to: &diskVertices, colorSource: .part)
+        appendRings(to: &ringVertices, colorSource: .part)
         appendShards(triangles: &triangleVertices, svgs: &svgVertices)
-        appendTrail(to: &trailVertices, now: now)
+        appendTrail(to: &trailVertices, now: now, source: .trail)
+        if EffectColoring.isSampledMode(settings.glowColorMode) {
+            appendDisks(to: &sceneDiskVertices, colorSource: .glow)
+            appendRings(to: &sceneRingVertices, colorSource: .glow)
+            appendTrail(to: &sceneTrailVertices, now: now, source: .glow)
+        } else {
+            sceneDiskVertices = diskVertices
+            sceneRingVertices = ringVertices
+            sceneTrailVertices = trailVertices
+        }
 
         guard let commandBuffer = commandQueue.makeCommandBuffer() else {
             return
@@ -350,10 +370,10 @@ final class Renderer: NSObject, MTKViewDelegate {
             scenePass.colorAttachments[0].storeAction = .store
             if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: scenePass) {
                 drawParticles(
-                    disk: diskVertices,
-                    ring: ringVertices,
+                    disk: sceneDiskVertices,
+                    ring: sceneRingVertices,
                     triangle: [],
-                    trail: trailVertices,
+                    trail: sceneTrailVertices,
                     encoder: encoder,
                     sceneTarget: true
                 )
@@ -422,15 +442,24 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.setFragmentBytes(&sampleScaleAndIntensity, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
             var falloff = settings.bloomFalloff
             encoder.setFragmentBytes(&falloff, length: MemoryLayout<Float>.size, index: 2)
-            let tints = EffectColoring.bloomTints(
-                mode: settings.glowColorMode,
-                startHex: settings.glowColor,
-                endHex: settings.glowColorEnd
-            )
+            let tints: (inner: SIMD3<Float>, outer: SIMD3<Float>)
+            if EffectColoring.isSampledMode(settings.glowColorMode),
+               let glowTint = particleSystem.glowTint {
+                let n = glowTint / 255
+                tints = (n, n)
+            } else {
+                tints = EffectColoring.bloomTints(
+                    mode: settings.glowColorMode,
+                    startHex: settings.glowColor,
+                    endHex: settings.glowColorEnd
+                )
+            }
             var bloomInner = SIMD4<Float>(tints.inner.x, tints.inner.y, tints.inner.z, 0)
             var bloomOuter = SIMD4<Float>(tints.outer.x, tints.outer.y, tints.outer.z, 0)
             encoder.setFragmentBytes(&bloomInner, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
             encoder.setFragmentBytes(&bloomOuter, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
+            var bloomTintMix = EffectColoring.bloomTintMix(mode: settings.glowColorMode)
+            encoder.setFragmentBytes(&bloomTintMix, length: MemoryLayout<Float>.size, index: 5)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
@@ -551,7 +580,17 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     // MARK: - Geometry building
 
-    private func appendDisks(to vertices: inout [TexturedVertex]) {
+    private enum PartColorSource {
+        case part
+        case glow
+    }
+
+    private enum TrailRibbonSource {
+        case trail
+        case glow
+    }
+
+    private func appendDisks(to vertices: inout [TexturedVertex], colorSource: PartColorSource) {
         for burst in particleSystem.bursts {
             let progress = Float(burst.ageMs / max(particleSystem.diskLifetimeMs, 1))
             guard progress >= 0, progress < 1 else { continue }
@@ -563,13 +602,20 @@ final class Renderer: NSObject, MTKViewDelegate {
             // the disk matches the arcs' radius (both ~0.12 world units).
             let size = BAEffect.disk.radius * 2 * settings.diskScale * BAEval.hermite(BAEffect.disk.sizeKeys, progress) * scale
             let original = BAEval.color(BAEffect.disk.colorKeys, progress)
-            let color = EffectColoring.partColor(
-                mode: settings.diskColorMode,
-                startHex: settings.diskColor,
-                endHex: settings.diskColorEnd,
-                original: original,
-                t: progress
-            )
+            let color: SIMD3<Float>
+            if colorSource == .glow, let tint = burst.glowTint {
+                color = tint
+            } else if EffectColoring.isSampledMode(settings.diskColorMode), let tint = burst.diskTint {
+                color = tint
+            } else {
+                color = EffectColoring.partColor(
+                    mode: settings.diskColorMode,
+                    startHex: settings.diskColor,
+                    endHex: settings.diskColorEnd,
+                    original: original,
+                    t: progress
+                )
+            }
             let material = Renderer.linearEnergy(color, intensity: BAEffect.disk.emission)
             appendTexturedSprite(
                 center: burst.position,
@@ -585,7 +631,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func appendRings(to vertices: inout [RingVertex]) {
+    private func appendRings(to vertices: inout [RingVertex], colorSource: PartColorSource) {
         for burst in particleSystem.bursts {
             let progress = Float(burst.ageMs / max(particleSystem.ringLifetimeMs, 1))
             guard progress >= 0, progress < 1 else { continue }
@@ -594,13 +640,20 @@ final class Renderer: NSObject, MTKViewDelegate {
             // Original Custom1.x dissolve is a linear key curve (1 -> 0 -> 1).
             let dissolve = BAEval.number(BAEffect.rings.dissolveKeys, progress)
             let original = BAEval.color(BAEffect.rings.colorKeys, progress)
-            let color = EffectColoring.partColor(
-                mode: settings.ringColorMode,
-                startHex: settings.ringColor,
-                endHex: settings.ringColorEnd,
-                original: original,
-                t: progress
-            )
+            let color: SIMD3<Float>
+            if colorSource == .glow, let tint = burst.glowTint {
+                color = tint
+            } else if EffectColoring.isSampledMode(settings.ringColorMode), let tint = burst.ringTint {
+                color = tint
+            } else {
+                color = EffectColoring.partColor(
+                    mode: settings.ringColorMode,
+                    startHex: settings.ringColor,
+                    endHex: settings.ringColorEnd,
+                    original: original,
+                    t: progress
+                )
+            }
             let material = Renderer.linearEnergy(color, intensity: BAEffect.rings.hdrIntensity)
 
             let widthMultiplier = BAEval.lerp(BAEffect.rings.widthStart, BAEffect.rings.widthEnd, progress)
@@ -711,10 +764,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func appendTrail(to vertices: inout [TexturedVertex], now: Double) {
+    private func appendTrail(to vertices: inout [TexturedVertex], now: Double, source: TrailRibbonSource) {
         let points = particleSystem.trail
         guard points.count >= 2 else { return }
         let lifetime = BAEffect.trail.lifetimeSec
+        let style = trailRibbonStyle(source)
 
         let totalLength = zip(points, points.dropFirst()).reduce(Float(0)) { acc, pair in
             acc + simd_distance(pair.0.position, pair.1.position)
@@ -746,31 +800,59 @@ final class Renderer: NSObject, MTKViewDelegate {
             let toWidthFade = max(Float(1 - toAge), 0)
             if fromWidthFade < 0.02 && toWidthFade < 0.02 { continue }
 
-            let fromOffset = normal * halfWidth * fromWidthFade
-            let toOffset = normal * halfWidth * toWidthFade
-
             let fromProgress = distances[i - 1] / totalLength
             let toProgress = distances[i] / totalLength
-            let uFrom = 1 - fromProgress
-            let uTo = 1 - toProgress
+            let fromBytes = trailBytes(age01: Float(fromAge), tint: style.tintAt(from), style: style)
+            let toBytes = trailBytes(age01: Float(toAge), tint: style.tintAt(to), style: style)
+            let steps = EffectColoring.isRandomHueMode(style.mode)
+                ? EffectColoring.hueGradientSteps(fromBytes, toBytes)
+                : 1
 
-            let fromLeft = from.position + fromOffset
-            let fromRight = from.position - fromOffset
-            let toLeft = to.position + toOffset
-            let toRight = to.position - toOffset
-            let fromColor = trailMaterial(age01: Float(fromAge))
-            let toColor = trailMaterial(age01: Float(toAge))
-            let v0 = TexturedVertex(position: fromLeft, uv: SIMD2(uFrom, 1), color: fromColor, particleAlpha: 1, coverageFactor: 1)
-            let v1 = TexturedVertex(position: toLeft, uv: SIMD2(uTo, 1), color: toColor, particleAlpha: 1, coverageFactor: 1)
-            let v2 = TexturedVertex(position: toRight, uv: SIMD2(uTo, 0), color: toColor, particleAlpha: 1, coverageFactor: 1)
-            let v3 = TexturedVertex(position: fromRight, uv: SIMD2(uFrom, 0), color: fromColor, particleAlpha: 1, coverageFactor: 1)
-            vertices.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+            for step in 0..<steps {
+                let t0 = Float(step) / Float(steps)
+                let t1 = Float(step + 1) / Float(steps)
+                let p0 = from.position + delta * t0
+                let p1 = from.position + delta * t1
+                let fade0 = fromWidthFade + (toWidthFade - fromWidthFade) * t0
+                let fade1 = fromWidthFade + (toWidthFade - fromWidthFade) * t1
+                let offset0 = normal * halfWidth * fade0
+                let offset1 = normal * halfWidth * fade1
+                let u0 = 1 - (fromProgress + (toProgress - fromProgress) * t0)
+                let u1 = 1 - (fromProgress + (toProgress - fromProgress) * t1)
+                let c0 = ribbonSegmentColor(from: fromBytes, to: toBytes, t: t0, hueInterpolate: steps > 1)
+                let c1 = ribbonSegmentColor(from: fromBytes, to: toBytes, t: t1, hueInterpolate: steps > 1)
+                let m0 = Renderer.linearEnergy(c0, intensity: Renderer.trailMaterialIntensity)
+                let m1 = Renderer.linearEnergy(c1, intensity: Renderer.trailMaterialIntensity)
+                let v0 = TexturedVertex(position: p0 + offset0, uv: SIMD2(u0, 1), color: m0, particleAlpha: 1, coverageFactor: 1)
+                let v1 = TexturedVertex(position: p1 + offset1, uv: SIMD2(u1, 1), color: m1, particleAlpha: 1, coverageFactor: 1)
+                let v2 = TexturedVertex(position: p1 - offset1, uv: SIMD2(u1, 0), color: m1, particleAlpha: 1, coverageFactor: 1)
+                let v3 = TexturedVertex(position: p0 - offset0, uv: SIMD2(u0, 0), color: m0, particleAlpha: 1, coverageFactor: 1)
+                vertices.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+            }
         }
 
         // Pointed caps at both ends (original numCapVertices=1) so the trail
         // head is rounded/pointed instead of a flat square cut.
-        appendTrailCap(points: points, distances: distances, totalLength: totalLength, halfWidth: halfWidth, now: now, atEnd: true, to: &vertices)
-        appendTrailCap(points: points, distances: distances, totalLength: totalLength, halfWidth: halfWidth, now: now, atEnd: false, to: &vertices)
+        appendTrailCap(
+            points: points,
+            distances: distances,
+            totalLength: totalLength,
+            halfWidth: halfWidth,
+            now: now,
+            atEnd: true,
+            style: style,
+            to: &vertices
+        )
+        appendTrailCap(
+            points: points,
+            distances: distances,
+            totalLength: totalLength,
+            halfWidth: halfWidth,
+            now: now,
+            atEnd: false,
+            style: style,
+            to: &vertices
+        )
     }
 
     private func appendTrailCap(
@@ -780,6 +862,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         halfWidth: Float,
         now: Double,
         atEnd: Bool,
+        style: TrailRibbonStyle,
         to vertices: inout [TexturedVertex]
     ) {
         let lifetime = BAEffect.trail.lifetimeSec
@@ -799,12 +882,50 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         let progress = distances[index] / totalLength
         let u = 1 - progress
-        let color = trailMaterial(age01: Float(age))
+        let color = trailMaterial(age01: Float(age), tint: style.tintAt(point), style: style)
 
         let c0 = TexturedVertex(position: left, uv: SIMD2(u, 1), color: color, particleAlpha: 1, coverageFactor: 1)
         let c1 = TexturedVertex(position: tip, uv: SIMD2(u, 0.5), color: color, particleAlpha: 1, coverageFactor: 1)
         let c2 = TexturedVertex(position: right, uv: SIMD2(u, 0), color: color, particleAlpha: 1, coverageFactor: 1)
         vertices.append(contentsOf: [c0, c1, c2])
+    }
+
+    private struct TrailRibbonStyle {
+        var mode: String
+        var startHex: String
+        var endHex: String
+        var tintAt: (TrailPoint) -> SIMD3<Float>?
+    }
+
+    private func trailRibbonStyle(_ source: TrailRibbonSource) -> TrailRibbonStyle {
+        switch source {
+        case .trail:
+            return TrailRibbonStyle(
+                mode: settings.trailColorMode,
+                startHex: settings.trailColor,
+                endHex: settings.trailColorEnd,
+                tintAt: { $0.tint }
+            )
+        case .glow:
+            return TrailRibbonStyle(
+                mode: settings.glowColorMode,
+                startHex: settings.glowColor,
+                endHex: settings.glowColorEnd,
+                tintAt: { $0.glowTint }
+            )
+        }
+    }
+
+    private func ribbonSegmentColor(
+        from: SIMD3<Float>,
+        to: SIMD3<Float>,
+        t: Float,
+        hueInterpolate: Bool
+    ) -> SIMD3<Float> {
+        if hueInterpolate {
+            return EffectColoring.lerpHueBytes(from, to, t: t)
+        }
+        return from + (to - from) * t
     }
 
     // MARK: - Vertex builders
@@ -1066,16 +1187,25 @@ final class Renderer: NSObject, MTKViewDelegate {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    private func trailMaterial(age01: Float) -> SIMD3<Float> {
+    private func trailBytes(age01: Float, tint: SIMD3<Float>?, style: TrailRibbonStyle) -> SIMD3<Float> {
         let original = BAEval.color(BAEffect.trail.gradient, 0.98)
-        let bytes = EffectColoring.trailColor(
-            mode: settings.trailColorMode,
-            headHex: settings.trailColor,
-            tailHex: settings.trailColorEnd,
+        if EffectColoring.isSampledMode(style.mode) {
+            return tint ?? original
+        }
+        return EffectColoring.trailColor(
+            mode: style.mode,
+            headHex: style.startHex,
+            tailHex: style.endHex,
             original: original,
             t: age01
         )
-        return Renderer.linearEnergy(bytes, intensity: Renderer.trailMaterialIntensity)
+    }
+
+    private func trailMaterial(age01: Float, tint: SIMD3<Float>?, style: TrailRibbonStyle) -> SIMD3<Float> {
+        Renderer.linearEnergy(
+            trailBytes(age01: age01, tint: tint, style: style),
+            intensity: Renderer.trailMaterialIntensity
+        )
     }
 
     private static func loadTexture(

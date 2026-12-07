@@ -75,7 +75,11 @@ struct FXSettings: Codable {
     static let defaultParticleColorMode: String = ParticleColorMode.original.rawValue
     static let defaultParticleColor: String = ColorHex.defaultParticle
     static let defaultParticleColorEnd: String = ColorHex.defaultParticleEnd
-    static let defaultParticlePalette: [String] = []
+    static let defaultTrailPalette: [WeightedColor] = []
+    static let defaultGlowPalette: [WeightedColor] = []
+    static let defaultDiskPalette: [WeightedColor] = []
+    static let defaultRingPalette: [WeightedColor] = []
+    static let defaultParticlePalette: [WeightedColor] = []
 
     var diskScale: Float
     var ringScale: Float
@@ -121,22 +125,26 @@ struct FXSettings: Codable {
     var trailColorMode: String
     var trailColor: String
     var trailColorEnd: String
+    var trailPalette: [WeightedColor]
     var glowColorMode: String
     var glowColor: String
     var glowColorEnd: String
+    var glowPalette: [WeightedColor]
     var diskColorMode: String
     var diskColor: String
     var diskColorEnd: String
+    var diskPalette: [WeightedColor]
     var ringColorMode: String
     var ringColor: String
     var ringColorEnd: String
+    var ringPalette: [WeightedColor]
     var diskLifetimeMs: Float
     var ringLifetimeMs: Float
     var clickShardLifetimeMs: Float
     var particleColorMode: String
     var particleColor: String
     var particleColorEnd: String
-    var particlePalette: [String]
+    var particlePalette: [WeightedColor]
 
     init() {
         diskScale = Self.defaultDiskScale
@@ -174,15 +182,19 @@ struct FXSettings: Codable {
         trailColorMode = Self.defaultTrailColorMode
         trailColor = Self.defaultTrailColor
         trailColorEnd = Self.defaultTrailColorEnd
+        trailPalette = Self.defaultTrailPalette
         glowColorMode = Self.defaultGlowColorMode
         glowColor = Self.defaultGlowColor
         glowColorEnd = Self.defaultGlowColorEnd
+        glowPalette = Self.defaultGlowPalette
         diskColorMode = Self.defaultDiskColorMode
         diskColor = Self.defaultDiskColor
         diskColorEnd = Self.defaultDiskColorEnd
+        diskPalette = Self.defaultDiskPalette
         ringColorMode = Self.defaultRingColorMode
         ringColor = Self.defaultRingColor
         ringColorEnd = Self.defaultRingColorEnd
+        ringPalette = Self.defaultRingPalette
         diskLifetimeMs = Self.defaultDiskLifetimeMs
         ringLifetimeMs = Self.defaultRingLifetimeMs
         clickShardLifetimeMs = Self.defaultClickShardLifetimeMs
@@ -233,22 +245,28 @@ struct FXSettings: Codable {
         trailColorMode = try c.decodeIfPresent(String.self, forKey: .trailColorMode) ?? Self.defaultTrailColorMode
         trailColor = try c.decodeIfPresent(String.self, forKey: .trailColor) ?? Self.defaultTrailColor
         trailColorEnd = try c.decodeIfPresent(String.self, forKey: .trailColorEnd) ?? Self.defaultTrailColorEnd
+        trailPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .trailPalette) ?? Self.defaultTrailPalette
         glowColorMode = try c.decodeIfPresent(String.self, forKey: .glowColorMode) ?? Self.defaultGlowColorMode
         glowColor = try c.decodeIfPresent(String.self, forKey: .glowColor) ?? Self.defaultGlowColor
         glowColorEnd = try c.decodeIfPresent(String.self, forKey: .glowColorEnd) ?? Self.defaultGlowColorEnd
+        glowPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .glowPalette) ?? Self.defaultGlowPalette
         diskColorMode = try c.decodeIfPresent(String.self, forKey: .diskColorMode) ?? Self.defaultDiskColorMode
         diskColor = try c.decodeIfPresent(String.self, forKey: .diskColor) ?? Self.defaultDiskColor
         diskColorEnd = try c.decodeIfPresent(String.self, forKey: .diskColorEnd) ?? Self.defaultDiskColorEnd
+        diskPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .diskPalette) ?? Self.defaultDiskPalette
         ringColorMode = try c.decodeIfPresent(String.self, forKey: .ringColorMode) ?? Self.defaultRingColorMode
         ringColor = try c.decodeIfPresent(String.self, forKey: .ringColor) ?? Self.defaultRingColor
         ringColorEnd = try c.decodeIfPresent(String.self, forKey: .ringColorEnd) ?? Self.defaultRingColorEnd
+        ringPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .ringPalette) ?? Self.defaultRingPalette
         diskLifetimeMs = try c.decodeIfPresent(Float.self, forKey: .diskLifetimeMs) ?? Self.defaultDiskLifetimeMs
         ringLifetimeMs = try c.decodeIfPresent(Float.self, forKey: .ringLifetimeMs) ?? Self.defaultRingLifetimeMs
         clickShardLifetimeMs = try c.decodeIfPresent(Float.self, forKey: .clickShardLifetimeMs) ?? Self.defaultClickShardLifetimeMs
-        particleColorMode = try c.decodeIfPresent(String.self, forKey: .particleColorMode) ?? Self.defaultParticleColorMode
+        particleColorMode = ParticleColorMode.normalize(
+            try c.decodeIfPresent(String.self, forKey: .particleColorMode) ?? Self.defaultParticleColorMode
+        )
         particleColor = try c.decodeIfPresent(String.self, forKey: .particleColor) ?? Self.defaultParticleColor
         particleColorEnd = try c.decodeIfPresent(String.self, forKey: .particleColorEnd) ?? Self.defaultParticleColorEnd
-        particlePalette = try c.decodeIfPresent([String].self, forKey: .particlePalette) ?? Self.defaultParticlePalette
+        particlePalette = try c.decodeIfPresent([WeightedColor].self, forKey: .particlePalette) ?? Self.defaultParticlePalette
     }
 
     /// Coding keys double as the single source for the "known keys" set used by
@@ -263,10 +281,10 @@ struct FXSettings: Codable {
         case rightClickEnabled, middleClickEnabled
         case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
         case shardFlickerEnabled, shardFlickerDuration, shardFlickerFrequency
-        case trailColorMode, trailColor, trailColorEnd
-        case glowColorMode, glowColor, glowColorEnd
-        case diskColorMode, diskColor, diskColorEnd
-        case ringColorMode, ringColor, ringColorEnd
+        case trailColorMode, trailColor, trailColorEnd, trailPalette
+        case glowColorMode, glowColor, glowColorEnd, glowPalette
+        case diskColorMode, diskColor, diskColorEnd, diskPalette
+        case ringColorMode, ringColor, ringColorEnd, ringPalette
         case diskLifetimeMs, ringLifetimeMs, clickShardLifetimeMs
         case particleColorMode, particleColor, particleColorEnd, particlePalette
     }
