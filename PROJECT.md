@@ -45,7 +45,7 @@
   - 隐藏期间不接收点击，恢复后不会集中回放。
   - Snipaste 窗口识别：叠层常驻 layer 103，Snipaste 的检测器会跳过 layer >= 103 的窗口。已验证它能选中下方的 OpenCode 窗口。
 - 已知取舍：layer 103 高于菜单栏和 Dock，特效会显示在它们之上。临时升层经实测不可行，因为 Snipaste 会缓存 Snipper 打开时的窗口列表。用户已确认接受常驻103。
-- 第3、4项未实现，本轮不做；第4项已完成可行性调研，见 `docs/research.md` 第4节。
+- 第3项（配色）和第4项拖尾长度仍未做，列为当前待办，见`docs/progress.md`。第4项超高采样率不实现，调研见`docs/research.md`第4节。
 - 2026-12-07追加第5至8项：默认决策见`docs/requirements.md` D9。第5、6、7、8项均已实现，视觉确认见`docs/progress.md`待本机操作清单。
 - 测试：`./test.sh` 556项通过，0失败；`./build.sh`通过。`./build-app.sh`本轮未再跑（不启动GUI）。
 - 用户已确认接受常驻103。
