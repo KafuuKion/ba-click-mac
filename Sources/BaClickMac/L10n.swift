@@ -84,6 +84,7 @@ enum L10n {
         "colorModeRandomHue": ("随机色相", "Random Hue"),
         "addPaletteColor": ("添加颜色", "Add Color"),
         "removePaletteColor": ("删除", "Delete"),
+        "colorHex": ("十六进制", "Hex"),
         "themeSection": ("主题粒子", "Particle Theme"),
         "importSVG": ("导入SVG", "Import SVG"),
         "themeEmpty": ("未导入SVG时使用默认粒子", "No SVGs imported: using the default particle"),
@@ -128,11 +129,15 @@ enum L10n {
         "clickCountEnabled": ("点击统计", "Click Statistics"),
         "clickCountLabel": ("已点击 %d 次", "Clicked %d times"),
         "language": ("语言", "Language"),
-        "forceTopmost": ("强制置顶", "Force Topmost"),
-        "forceTopmostHelp": (
-            "使用系统私有接口将特效置于一切元素之上（Dock、菜单、启动器，甚至锁屏）；关闭时会短暂重建特效窗口",
-            "Uses a private system API to render the effects above EVERYTHING (Dock, menus, launchers, even the lock screen); toggling off briefly rebuilds the overlays"
+        "disabledApps": ("在以下应用运行时禁用", "Disable While These Apps Are Running"),
+        "disabledAppsHelp": (
+            "列表中任一应用正在运行时，暂停全部特效",
+            "Pause all effects while any listed app is running"
         ),
+        "addDisabledApp": ("添加应用", "Add App"),
+        "removeDisabledApp": ("移除", "Remove"),
+        "disabledAppsEmpty": ("未添加应用", "No apps listed"),
+        "disabledAppsDrop": ("把.app拖到这里", "Drop a .app here"),
     ]
 
     /// Japanese strings; a key missing here falls back to English. Kept
@@ -186,6 +191,7 @@ enum L10n {
         "colorModeRandomHue": "ランダム色相",
         "addPaletteColor": "色を追加",
         "removePaletteColor": "色を削除",
+        "colorHex": "16進数",
         "themeSection": "パーティクルテーマ",
         "importSVG": "SVGを読み込む",
         "themeEmpty": "SVG未読み込み時は既定のパーティクルを使います",
@@ -202,8 +208,12 @@ enum L10n {
         "clickCountEnabled": "クリック統計",
         "clickCountLabel": "%d 回クリック",
         "language": "言語",
-        "forceTopmost": "強制最前面表示",
-        "forceTopmostHelp": "システムの非公開APIで、Dockやメニュー、ロック画面より前面にエフェクトを表示します。オフにするとウィンドウを一瞬再構築します",
+        "disabledApps": "次のアプリ実行中は無効",
+        "disabledAppsHelp": "リスト内のいずれかのアプリが起動している間、エフェクトを停止します",
+        "addDisabledApp": "アプリを追加",
+        "removeDisabledApp": "アプリを外す",
+        "disabledAppsEmpty": "アプリは未追加です",
+        "disabledAppsDrop": ".appをここにドロップ",
     ]
 
     /// Localized string for `key` in the resolved language.

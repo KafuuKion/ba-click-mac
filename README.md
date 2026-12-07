@@ -93,9 +93,9 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 
   仅接通电源时启用（电池时自动暂停特效）
 
-- ✅ Force topmost (opt-in, private SkyLight API): renders above Dock/menus/launchers/even the lock screen
+- ✅ Disable effects while listed apps are running (file picker or drag a `.app` onto the list)
 
-  强制置顶（可选，私有 SkyLight API）：显示在 Dock、菜单、启动器甚至锁屏之上
+  在指定应用运行时禁用特效（系统文件选择或把`.app`拖进列表）
 
 - ✅ Launch at login
 
@@ -133,9 +133,9 @@ brew install --cask harryhello/tap/ba-click
 
 升级走 `brew upgrade --cask ba-click`；应用内更新检测到 Homebrew 安装（Caskroom 路径）时会提示改用 brew 升级，而不是就地替换应用包。
 
-**Manual** — download the DMG for your architecture from [GitHub Releases](https://github.com/HarryHello/ba-click-mac/releases/latest) (`arm64` = Apple Silicon, `x64` = Intel), open it and drag **BA Click** into Applications. The builds are self-signed and not notarized: on first launch, right-click the app and choose **Open** (on macOS 15+, use System Settings → Privacy & Security → **Open Anyway**).
+**Manual** — download the DMG for your architecture from [GitHub Releases](https://github.com/KafuuKion/ba-click-mac/releases/latest) (`arm64` = Apple Silicon, `x64` = Intel), open it and drag **BA Click** into Applications. The builds are self-signed and not notarized: on first launch, right-click the app and choose **Open** (on macOS 15+, use System Settings → Privacy & Security → **Open Anyway**).
 
-**手动安装**——从 [GitHub Releases](https://github.com/HarryHello/ba-click-mac/releases/latest) 下载对应架构的 DMG（`arm64` = Apple Silicon，`x64` = Intel），打开后把 **BA Click** 拖进 Applications。构建为自签名、未公证：首次启动请**右键 → 打开**（macOS 15+ 需在 系统设置 → 隐私与安全性 中点**仍要打开**）。
+**手动安装**——从 [GitHub Releases](https://github.com/KafuuKion/ba-click-mac/releases/latest) 下载对应架构的 DMG（`arm64` = Apple Silicon，`x64` = Intel），打开后把 **BA Click** 拖进 Applications。构建为自签名、未公证：首次启动请**右键 → 打开**（macOS 15+ 需在 系统设置 → 隐私与安全性 中点**仍要打开**）。
 
 ## Requirements / 环境要求
 
@@ -312,9 +312,9 @@ This fork uses three-part versions `x.y.z`. Keep `build.sh` `VERSION` and `AppIn
   
   **鼠标按键**——左键、右键、中键点击都会触发点击特效；右键 / 中键可在面板中独立开关（`rightClickEnabled` / `middleClickEnabled`）。
 
-- **Updates / 更新** — panel's **检查更新 (Check for Updates)** queries the GitHub latest release API and compares versions; **自动检测更新 (Check Automatically)** (on by default) checks once at launch (3s in) and each time the panel opens, throttled to once per 60s and silent on failure — the manual button always checks for real. The status line always shows the running version (e.g. `v1.0.0`) when idle, then "up to date" / "update available" after a check. **立即更新 (Update Now)** downloads the DMG for the running architecture, verifies it is signed with the SAME certificate as the running app (designated-requirement match — a tampered proxy-served download is refused), mounts it, atomically replaces the app bundle via a detached helper (`~/Library/Logs/BA Click/update.log`, rollback on failure) and relaunches. When auto-update isn't possible (raw binary / unwritable location / failure) it opens the GitHub Releases page; Homebrew installs (Caskroom path) get a hint to run `brew upgrade --cask ba-click` instead. The **GitHub 仓库 (GitHub Repo)** button opens the repo home.
+- **Updates / 更新** — panel's **检查更新 (Check for Updates)** queries this fork's GitHub latest release API (`KafuuKion/ba-click-mac`) and compares versions; **自动检测更新 (Check Automatically)** (on by default) checks once at launch (3s in) and each time the panel opens, throttled to once per 60s and silent on failure — the manual button always checks for real. The status line always shows the running version (e.g. `v1.0.0`) when idle, then "up to date" / "update available" after a check. **立即更新 (Update Now)** downloads the DMG for the running architecture, verifies it is signed with the SAME certificate as the running app (designated-requirement match — a tampered proxy-served download is refused), mounts it, atomically replaces the app bundle via a detached helper (`~/Library/Logs/BA Click/update.log`, rollback on failure) and relaunches. When auto-update isn't possible (raw binary / unwritable location / failure) it opens this fork's GitHub Releases page; Homebrew installs (Caskroom path) get a hint to run `brew upgrade --cask ba-click` instead (that cask is still the upstream tap). The **GitHub 仓库 (GitHub Repo)** button opens this fork.
   
-  **更新**——面板**检查更新**查询 GitHub 最新 release 并与当前版本对比；**自动检测更新**（默认开）在启动 3 秒后和每次打开面板时各检查一次，60 秒节流、失败静默——手动点按钮则始终真实检查。状态栏空闲时常显当前版本号（如 `v1.0.0`），检查后显示 `v1.0.0 已是最新版本` / `发现新版本 vX.Y.Z`。**立即更新**下载对应架构 DMG，先校验其签名与当前应用是同一张证书（设计需求匹配，代理投递的篡改包会被拒绝）→ 挂载 → 通过分离助手脚本原子替换应用包（日志在 `~/Library/Logs/BA Click/update.log`，失败自动回滚）→ 自动重启。无法自动更新（裸二进制 / 目录不可写 / 失败）时跳转 GitHub Releases 页面；Homebrew 安装（Caskroom 路径）则提示改用 `brew upgrade --cask ba-click`；**GitHub 仓库**按钮打开仓库主页。
+  **更新**——面板**检查更新**查询本fork（`KafuuKion/ba-click-mac`）的GitHub最新release并与当前版本对比；**自动检测更新**（默认开）在启动3秒后和每次打开面板时各检查一次，60秒节流、失败静默。手动点按钮则始终真实检查。状态栏空闲时常显当前版本号（如`v1.0.0`），检查后显示`v1.0.0 已是最新版本` / `发现新版本 vX.Y.Z`。**立即更新**下载对应架构DMG，先校验其签名与当前应用是同一张证书（设计需求匹配，代理投递的篡改包会被拒绝），再挂载，通过分离助手脚本原子替换应用包（日志在`~/Library/Logs/BA Click/update.log`，失败自动回滚）并自动重启。无法自动更新（裸二进制 / 目录不可写 / 失败）时跳转本fork的GitHub Releases页面；Homebrew安装（Caskroom路径）则提示改用`brew upgrade --cask ba-click`（该cask仍是上游tap）；**GitHub仓库**按钮打开本fork仓库主页。
 
 - **Battery saver / 仅接通电源时启用** — when the toggle is on, all effects pause on battery power and resume the moment AC power returns (IOKit power-source notification). Desktops without a battery count as always plugged in, so the toggle is a no-op there.
   
@@ -328,9 +328,9 @@ This fork uses three-part versions `x.y.z`. Keep `build.sh` `VERSION` and `AppIn
   
   **开机自启**——捆绑版通过 `SMAppService` 注册，条目出现在 系统设置 → 通用 → 登录项，注册绝不当场启动；裸二进制（run.sh）回退为用户 LaunchAgent plist，以"禁用→注册→启用"方式休眠注册。旧版（≤0.2.1）的 plist 注册在下次切换开关时自动迁移。另有 `flock` 单实例锁（`~/.ba-click-mac.lock`），双开时第二个实例立即退出。
 
-- **Force topmost / 强制置顶** — opt-in (private API): the overlays join a dedicated SkyLight space pinned above the screen-lock level, so the effects render above menus, the Dock, launchers and even the lock screen. Turning it off rebuilds the overlays (windows cannot leave the space otherwise); all calls are guarded and fall back to the normal level.
-  
-  **强制置顶**——可选功能（私有 API）：把覆盖层窗口移入钉在锁屏层级之上的专属 SkyLight Space，特效显示在菜单、Dock、启动器乃至锁屏之上。关闭时通过重建覆盖层窗口退出该 Space；所有私有调用均有守卫，失败时保持普通层级。
+- **Disable while apps run / 在以下应用运行时禁用** — pick `.app` bundles with the system file picker, or drag them onto the list. While any listed app is running, all effects pause (same as the battery-saver pause). Overlay window level 103 already sits above the Dock and menu bar, so the old force-topmost SkyLight switch was removed.
+
+  **在以下应用运行时禁用**：用系统文件选择添加`.app`，或把应用拖进列表。列表中任一应用正在运行时，全部特效暂停（和仅接通电源时启用一样）。覆盖层已经常驻layer 103，高于Dock和菜单栏，原先的强制置顶（私有SkyLight API）已删除。
 
 - **GPU-pressure adaptations / GPU 压力自适应** — sampling is never starved: when frames complete slowly (other apps squeezing the GPU), the draw pacer skips every second DRAW, frames whose predecessor is still executing are skipped instead of blocking, and only the glow drops resolution (0.5x → 0.25x native) while the core always renders sharp. Pressure signals and states are visible in the HUD.
   
@@ -353,7 +353,7 @@ Sources/BaClickMac/
   PowerMonitor.swift         AC/battery detection + power-state notifications
   SingleInstance.swift       flock-based single-instance guard
   DrawPacer.swift            Adaptive draw pacing (GPU contention → skip draws)
-  SkyLightSpace.swift        Private-framework interop for force-topmost mode
+  DisabledApps.swift         Pause effects while listed apps are running
   BAEffectData.swift         Unity keyframes / game-derived values
   DebugLog.swift             stderr logging + bail() helper
   ResourceLocator.swift      Shared bundled-resource lookup

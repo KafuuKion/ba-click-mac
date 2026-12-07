@@ -31,10 +31,6 @@ struct SettingsPanelView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .help(L10n.t("powerConnectedOnlyHelp"))
-            Toggle(L10n.t("forceTopmost"), isOn: store.binding(\.forceTopmost))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .help(L10n.t("forceTopmostHelp"))
             Toggle(L10n.t("launchAtLogin"), isOn: $store.launchAtLogin)
                 .toggleStyle(.switch)
                 .controlSize(.small)
@@ -49,6 +45,8 @@ struct SettingsPanelView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
+            disabledAppsSection
+
             Divider()
 
             slider(L10n.t("trailThickness"), value: store.binding(\.trailScale), range: 0.5...5.0)
@@ -57,7 +55,7 @@ struct SettingsPanelView: View {
             slider(L10n.t("clickBrightness"), value: store.binding(\.clickBrightness), range: 0...3.0)
             slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
             slider(L10n.t("triangleScale"), value: store.binding(\.triangleScale), range: FXSettings.triangleScaleMin...FXSettings.triangleScaleMax)
-            slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0)
+            slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0, decimals: 2)
             Toggle(L10n.t("shardFlicker"), isOn: store.binding(\.shardFlickerEnabled))
                 .toggleStyle(.switch)
                 .controlSize(.small)
@@ -73,10 +71,10 @@ struct SettingsPanelView: View {
             }
             .labelsHidden()
             if store.model.trailColorMode != TrailColorMode.original.rawValue {
-                ColorPicker(L10n.t("trailColor"), selection: store.hexColorBinding(\.trailColor), supportsOpacity: false)
+                HexColorRow(title: L10n.t("trailColor"), hex: store.hexStringBinding(\.trailColor))
             }
             if store.model.trailColorMode == TrailColorMode.gradient.rawValue {
-                ColorPicker(L10n.t("trailColorEnd"), selection: store.hexColorBinding(\.trailColorEnd), supportsOpacity: false)
+                HexColorRow(title: L10n.t("trailColorEnd"), hex: store.hexStringBinding(\.trailColorEnd))
             }
 
             Text(L10n.t("particleColorSection"))
@@ -88,12 +86,12 @@ struct SettingsPanelView: View {
             }
             .labelsHidden()
             if store.model.particleColorMode == ParticleColorMode.single.rawValue {
-                ColorPicker(L10n.t("particleColor"), selection: store.hexColorBinding(\.particleColor), supportsOpacity: false)
+                HexColorRow(title: L10n.t("particleColor"), hex: store.hexStringBinding(\.particleColor))
             }
             if store.model.particleColorMode == ParticleColorMode.palette.rawValue {
                 ForEach(Array(store.model.particlePalette.enumerated()), id: \.offset) { item in
                     HStack {
-                        ColorPicker(L10n.t("particleColor"), selection: store.paletteColorBinding(item.offset), supportsOpacity: false)
+                        HexColorRow(title: L10n.t("particleColor"), hex: store.paletteHexBinding(item.offset))
                         Button(L10n.t("removePaletteColor")) {
                             store.removePaletteColor(at: item.offset)
                         }
@@ -257,20 +255,248 @@ struct SettingsPanelView: View {
                 }
                 .controlSize(.mini)
             }
-            slider(L10n.t("themeProbability"), value: store.themeBinding(asset.id, \.probability), range: ThemeAsset.probabilityMin...ThemeAsset.probabilityMax)
-            slider(L10n.t("themeSize"), value: store.themeBinding(asset.id, \.sizePercent), range: ThemeAsset.sizePercentMin...ThemeAsset.sizePercentMax)
-            slider(L10n.t("themeRotation"), value: store.themeBinding(asset.id, \.rotationDegrees), range: ThemeAsset.rotationMin...ThemeAsset.rotationMax)
+            slider(L10n.t("themeProbability"), value: store.themeBinding(asset.id, \.probability), range: ThemeAsset.probabilityMin...ThemeAsset.probabilityMax, decimals: 0)
+            slider(L10n.t("themeSize"), value: store.themeBinding(asset.id, \.sizePercent), range: ThemeAsset.sizePercentMin...ThemeAsset.sizePercentMax, decimals: 0)
+            slider(L10n.t("themeRotation"), value: store.themeBinding(asset.id, \.rotationDegrees), range: ThemeAsset.rotationMin...ThemeAsset.rotationMax, decimals: 0)
         }
     }
 
-    private func slider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
+    private var disabledAppsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(L10n.t("disabledApps"))
+                    .help(L10n.t("disabledAppsHelp"))
+                Spacer()
+                Button(L10n.t("addDisabledApp")) {
+                    store.requestPickDisabledApps?()
+                }
+                .controlSize(.small)
+            }
+            DisabledAppsDropList(store: store)
+        }
+    }
+
+    private func slider(
+        _ title: String,
+        value: Binding<Float>,
+        range: ClosedRange<Float>,
+        decimals: Int = 2
+    ) -> some View {
+        SliderWithNumber(title: title, value: value, range: range, decimals: decimals)
+    }
+}
+
+private struct DisabledAppsDropList: View {
+    @ObservedObject var store: SettingsStore
+    @State private var dropTargeted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if store.model.disabledApps.isEmpty {
+                Text(L10n.t("disabledAppsEmpty"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(store.model.disabledApps) { app in
+                    HStack(spacing: 8) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                            .resizable()
+                            .frame(width: 16, height: 16)
+                        Text(app.displayName)
+                            .lineLimit(1)
+                        Spacer()
+                        Button(L10n.t("removeDisabledApp")) {
+                            store.removeDisabledApp(id: app.id)
+                        }
+                        .controlSize(.mini)
+                    }
+                }
+            }
+            Text(L10n.t("disabledAppsDrop"))
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: dropTargeted ? 2 : 1)
+        )
+        .onDrop(of: [.fileURL, .application], isTargeted: $dropTargeted, perform: ingestDrop)
+    }
+
+    private func ingestDrop(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers {
+            if provider.canLoadObject(ofClass: URL.self) {
+                accepted = true
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    DispatchQueue.main.async {
+                        store.addDisabledApps(from: [url])
+                    }
+                }
+                continue
+            }
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    guard let url = DisabledAppResolver.url(fromDropItem: item) else { return }
+                    DispatchQueue.main.async {
+                        store.addDisabledApps(from: [url])
+                    }
+                }
+            }
+        }
+        return accepted
+    }
+}
+
+private struct SliderWithNumber: View {
+    let title: String
+    @Binding var value: Float
+    let range: ClosedRange<Float>
+    var decimals: Int = 2
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
         HStack {
             Text(title)
-                .frame(width: 150, alignment: .leading)
+                .frame(width: 108, alignment: .leading)
                 .lineLimit(1)
-            Slider(value: value, in: range)
+            Slider(value: $value, in: range)
                 .controlSize(.small)
+            TextField("", text: $text)
+                .frame(width: 54)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .focused($focused)
+                .onSubmit { commit() }
+                .onChange(of: focused) { _, on in
+                    if !on { commit() }
+                }
+                .onChange(of: value) { _, v in
+                    if !focused { text = format(v) }
+                }
+                .onAppear { text = format(value) }
         }
+    }
+
+    private func format(_ v: Float) -> String {
+        String(format: "%.\(decimals)f", v)
+    }
+
+    private func commit() {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        if let parsed = Float(raw) {
+            value = min(max(parsed, range.lowerBound), range.upperBound)
+        }
+        text = format(value)
+    }
+}
+
+/// Accessory apps do not surface SwiftUI `ColorPicker`'s panel. `NSColorWell`
+/// plus a brief `.regular` activation policy opens the system color panel.
+private struct HexColorRow: View {
+    let title: String
+    @Binding var hex: String
+    @State private var draft = ""
+    @FocusState private var hexFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .lineLimit(1)
+            Spacer()
+            ColorWellView(hex: $hex)
+                .frame(width: 44, height: 24)
+            TextField(L10n.t("colorHex"), text: $draft)
+                .font(.system(.body, design: .monospaced))
+                .frame(width: 92)
+                .textFieldStyle(.roundedBorder)
+                .focused($hexFocused)
+                .onSubmit { commitHex() }
+                .onChange(of: hexFocused) { _, on in
+                    if !on { commitHex() }
+                }
+                .onChange(of: hex) { _, v in
+                    if !hexFocused { draft = ColorHex.normalize(v) ?? v }
+                }
+                .onAppear { draft = ColorHex.normalize(hex) ?? hex }
+        }
+    }
+
+    private func commitHex() {
+        if let normalized = ColorHex.normalize(draft) {
+            hex = normalized
+            draft = normalized
+        } else {
+            draft = ColorHex.normalize(hex) ?? hex
+        }
+    }
+}
+
+private struct ColorWellView: NSViewRepresentable {
+    @Binding var hex: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(hex: $hex)
+    }
+
+    func makeNSView(context: Context) -> ActivatingColorWell {
+        let well = ActivatingColorWell()
+        well.isBordered = true
+        well.color = ColorHex.nsColor(hex)
+        well.target = context.coordinator
+        well.action = #selector(Coordinator.changed(_:))
+        return well
+    }
+
+    func updateNSView(_ nsView: ActivatingColorWell, context: Context) {
+        context.coordinator.hex = $hex
+        guard !nsView.isActive else { return }
+        let next = ColorHex.nsColor(hex)
+        if ColorHex.string(fromNS: nsView.color) != ColorHex.string(fromNS: next) {
+            nsView.color = next
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var hex: Binding<String>
+        init(hex: Binding<String>) { self.hex = hex }
+
+        @objc func changed(_ sender: NSColorWell) {
+            hex.wrappedValue = ColorHex.string(fromNS: sender.color)
+        }
+    }
+}
+
+private final class ActivatingColorWell: NSColorWell {
+    private var didPromotePolicy = false
+
+    override func activate(_ exclusive: Bool) {
+        if NSApp.activationPolicy() == .accessory {
+            NSApp.setActivationPolicy(.regular)
+            didPromotePolicy = true
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        super.activate(exclusive)
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.orderFront(nil)
+    }
+
+    override func deactivate() {
+        super.deactivate()
+        restoreAccessoryPolicy()
+    }
+
+    private func restoreAccessoryPolicy() {
+        guard didPromotePolicy else { return }
+        didPromotePolicy = false
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 
@@ -298,6 +524,9 @@ final class SettingsPanelController: NSObject {
         super.init()
         store.requestImportThemes = { [weak self] in
             self?.importThemeFiles()
+        }
+        store.requestPickDisabledApps = { [weak self] in
+            self?.pickDisabledApps()
         }
 
         let hosting = NSHostingView(rootView: SettingsPanelView(store: store, updates: updateManager))
@@ -416,6 +645,27 @@ final class SettingsPanelController: NSObject {
 
     func close() {
         panel?.orderOut(nil)
+    }
+
+    /// File picker only. Does not call `NSApp.activate`, so global mouse
+    /// monitoring keeps running. The settings panel may become key.
+    private func pickDisabledApps() {
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = false
+        open.allowsMultipleSelection = true
+        open.allowedContentTypes = [.application]
+        open.treatsFilePackagesAsDirectories = false
+        open.message = L10n.t("addDisabledApp")
+        let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK else { return }
+            self?.store.addDisabledApps(from: open.urls)
+        }
+        if let panel {
+            open.beginSheetModal(for: panel, completionHandler: handler)
+        } else {
+            open.begin(completionHandler: handler)
+        }
     }
 
     /// File picker only. Does not call `NSApp.activate`, so global mouse

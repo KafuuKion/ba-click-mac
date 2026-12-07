@@ -35,6 +35,9 @@ final class SettingsStore: ObservableObject {
     /// Presented by the settings panel controller. Tests leave this nil.
     var requestImportThemes: (() -> Void)?
 
+    /// Presented by the settings panel controller. Tests leave this nil.
+    var requestPickDisabledApps: (() -> Void)?
+
     private var persistTimer: Timer?
 
     init() {
@@ -82,9 +85,11 @@ final class SettingsStore: ObservableObject {
     func resetToDefaults() {
         let preservedCount = model.clickCount
         let preservedThemes = model.themeAssets
+        let preservedDisabledApps = model.disabledApps
         model = FXSettings()
         model.clickCount = preservedCount
         model.themeAssets = preservedThemes
+        model.disabledApps = preservedDisabledApps
         changed()
     }
 
@@ -102,11 +107,46 @@ final class SettingsStore: ObservableObject {
         changed()
     }
 
-    func hexColorBinding(_ keyPath: WritableKeyPath<FXSettings, String>) -> Binding<Color> {
+    func addDisabledApps(from urls: [URL]) {
+        var changedAny = false
+        for url in urls {
+            guard let app = DisabledAppResolver.from(url: url) else { continue }
+            if model.disabledApps.contains(where: { $0.id == app.id }) { continue }
+            model.disabledApps.append(app)
+            changedAny = true
+        }
+        if changedAny { changed() }
+    }
+
+    func removeDisabledApp(id: String) {
+        let before = model.disabledApps.count
+        model.disabledApps.removeAll { $0.id == id }
+        if model.disabledApps.count != before { changed() }
+    }
+
+    func hexStringBinding(_ keyPath: WritableKeyPath<FXSettings, String>) -> Binding<String> {
         Binding(
-            get: { ColorHex.color(self.model[keyPath: keyPath]) },
+            get: { self.model[keyPath: keyPath] },
             set: { newValue in
-                self.model[keyPath: keyPath] = ColorHex.string(from: newValue)
+                guard let normalized = ColorHex.normalize(newValue) else { return }
+                self.model[keyPath: keyPath] = normalized
+                self.changed()
+            }
+        )
+    }
+
+    func paletteHexBinding(_ index: Int) -> Binding<String> {
+        Binding(
+            get: {
+                guard self.model.particlePalette.indices.contains(index) else {
+                    return ColorHex.defaultParticle
+                }
+                return self.model.particlePalette[index]
+            },
+            set: { newValue in
+                guard self.model.particlePalette.indices.contains(index) else { return }
+                guard let normalized = ColorHex.normalize(newValue) else { return }
+                self.model.particlePalette[index] = normalized
                 self.changed()
             }
         )
@@ -121,22 +161,6 @@ final class SettingsStore: ObservableObject {
         guard model.particlePalette.indices.contains(index) else { return }
         model.particlePalette.remove(at: index)
         changed()
-    }
-
-    func paletteColorBinding(_ index: Int) -> Binding<Color> {
-        Binding(
-            get: {
-                guard self.model.particlePalette.indices.contains(index) else {
-                    return ColorHex.color(ColorHex.defaultParticle)
-                }
-                return ColorHex.color(self.model.particlePalette[index])
-            },
-            set: { newValue in
-                guard self.model.particlePalette.indices.contains(index) else { return }
-                self.model.particlePalette[index] = ColorHex.string(from: newValue)
-                self.changed()
-            }
-        )
     }
 
     func themeBinding<T>(_ id: String, _ keyPath: WritableKeyPath<ThemeAsset, T>) -> Binding<T> {

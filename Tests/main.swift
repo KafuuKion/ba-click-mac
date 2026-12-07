@@ -129,6 +129,11 @@ func testSettingsResetToDefaults() {
     ]
     store.resetToDefaults()
     expect(store.model.themeAssets.count == 1 && store.model.themeAssets[0].id == "keep-me", "reset: imported themes survive")
+    store.model.disabledApps = [
+        DisabledApp(bundleIdentifier: "com.apple.Safari", displayName: "Safari", path: "/Applications/Safari.app")
+    ]
+    store.resetToDefaults()
+    expect(store.model.disabledApps.count == 1 && store.model.disabledApps[0].bundleIdentifier == "com.apple.Safari", "reset: disabled-app list survives")
 }
 
 // MARK: - Trail anchor staleness (cross-display shard storm)
@@ -237,10 +242,14 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.3.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 3, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.2.0") == 1, "1.3.0 is after 1.2.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.3.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.4.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 4, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.3.0") == 1, "1.4.0 is after 1.3.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.4.0 is after upstream 1.0.0")
+    expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
+    expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
+    expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
+    expect(!AppInfo.repoURL.absoluteString.contains("HarryHello"), "repo URL does not point at upstream")
 }
 
 // MARK: - L10n Japanese + language override
@@ -308,6 +317,8 @@ func testUpdateHelperScript() {
     // Args are positional; $1..$7 must stay in sync with spawnDetached.
     expect(script.contains("APP_PID=\"$1\""), "helper: reads pid argument")
     expect(script.contains("SELF=\"$7\""), "helper: reads self-path argument")
+    expect(script.contains("KafuuKion/ba-click-mac"), "helper: fallback Releases page is this fork")
+    expect(!script.contains("HarryHello/ba-click-mac"), "helper: fallback Releases page is not upstream")
 }
 
 // MARK: - DrawPacer adaptive pacing
@@ -712,20 +723,23 @@ func testFXSettings() {
         "new toggles round-trip through encode/decode"
     )
 
-    // 0.3.2: language + click statistics fields.
+    // 0.3.2: language + click statistics fields. forceTopmost is a dropped
+    // legacy key and must not break decode or be written back.
     let fragment2 = Data(#"{"language": "ja", "clickCountEnabled": true, "clickCount": 42, "forceTopmost": true}"#.utf8)
     let decoded2 = try! JSONDecoder().decode(FXSettings.self, from: fragment2)
     expect(decoded2.language == "ja", "language decodes")
     expect(decoded2.clickCountEnabled == true, "clickCountEnabled decodes")
     expect(decoded2.clickCount == 42, "clickCount decodes")
-    expect(decoded2.forceTopmost == true, "forceTopmost decodes")
+    expect(decoded2.disabledApps.isEmpty, "absent disabledApps keeps default empty list")
+    let encoded2 = String(data: try! JSONEncoder().encode(decoded2), encoding: .utf8)!
+    expect(!encoded2.contains("forceTopmost"), "legacy forceTopmost is not written back")
     let roundtrip2 = try! JSONDecoder().decode(
         FXSettings.self,
         from: try! JSONEncoder().encode(decoded2)
     )
     expect(
-        roundtrip2.language == "ja" && roundtrip2.clickCount == 42 && roundtrip2.forceTopmost == true,
-        "language + click count + forceTopmost round-trip"
+        roundtrip2.language == "ja" && roundtrip2.clickCount == 42,
+        "language + click count round-trip"
     )
 
     let fragment3 = Data(#"{"triangleScale": 2.5}"#.utf8)
@@ -755,6 +769,12 @@ func testFXSettings() {
     expect(decoded5.particlePalette == ["#AABBCC"], "particlePalette decodes")
     let roundtrip5 = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded5))
     expect(roundtrip5.trailColorEnd == "#00FF00", "trail colors round-trip")
+
+    let fragmentApps = Data(#"{"disabledApps":[{"bundleIdentifier":"com.apple.Safari","displayName":"Safari","path":"/Applications/Safari.app"}]}"#.utf8)
+    let decodedApps = try! JSONDecoder().decode(FXSettings.self, from: fragmentApps)
+    expect(decodedApps.disabledApps.count == 1, "disabledApps decodes")
+    expect(decodedApps.disabledApps[0].bundleIdentifier == "com.apple.Safari", "disabledApp bundle id")
+    expect(decodedApps.disabledApps[0].id == "com.apple.Safari", "disabledApp id is bundle id")
 
     let rotated = Data(#"{"themeAssets":[{"id":"r1","storedName":"r1.svg","displayName":"star","rotationDegrees":180}]}"#.utf8)
     let decodedRot = try! JSONDecoder().decode(FXSettings.self, from: rotated)
@@ -872,18 +892,21 @@ func testBloomCompositeVisibleOnWhite() {
 
     let onBlack = BloomComposite.over(desktop: black, overlay: halo)
     expect(onBlack.z > 0.05, "halo still visible on black")
-
-    let nearWhite = BloomComposite.desktopVisibleTint(SIMD3(repeating: 1))
-    expect(nearWhite.x < 0.7 && nearWhite.x > 0.4, "near-white sprites drop to a mid-tone")
+    expect(onBlack.z > onBlack.x, "halo on black stays cyan, not navy")
 
     expect(ShaderSource.source.contains("float4(n * a, a)"), "bloom_add_fragment uses src-over alpha")
-    expect(ShaderSource.source.contains("desktopVisibleTint"), "window fragments tint near-white pixels")
+    expect(ShaderSource.source.contains("float3(0.6, 0.9, 1.0)"), "bloom mix uses original cyan")
+    expect(!ShaderSource.source.contains("desktopVisibleTint"), "window fragments keep original rendering")
 }
 
 func testEffectColoring() {
     expect(ColorHex.parse("#FF0000") == SIMD3(1, 0, 0), "parse red")
     expect(ColorHex.string(SIMD3(0, 1, 0)) == "#00FF00", "format green")
     expect(ColorHex.bytes255("#00A0FF").z == 255, "trail default blue is 255")
+    expect(ColorHex.normalize("#0af") == "#00AAFF", "normalize 3-digit hex")
+    expect(ColorHex.normalize("00a0ff") == "#00A0FF", "normalize 6-digit without hash")
+    expect(ColorHex.normalize("not-a-color") == nil, "normalize rejects junk")
+    expect(ColorHex.parse("#0AF") == ColorHex.parse("#00AAFF"), "3-digit parse matches expanded")
 
     expect(EffectColoring.shardTint(mode: "original", colorHex: "#FF0000", palette: [], roll: 0.2) == nil, "original mode has no tint")
     let single = EffectColoring.shardTint(mode: "single", colorHex: "#FF0000", palette: [], roll: 0.2)
@@ -902,12 +925,69 @@ func testEffectColoring() {
     expect(EffectColoring.shardAlpha(progress: 0.4, flicker: false) > 0.5, "steady fade stays opaque at mid-life")
 }
 
+func testDisabledApps() {
+    let safari = DisabledApp(
+        bundleIdentifier: "com.apple.Safari",
+        displayName: "Safari",
+        path: "/Applications/Safari.app"
+    )
+    expect(
+        !DisabledAppMatcher.isBlocked(
+            listed: [],
+            running: [(bundleIdentifier: "com.apple.Safari", path: nil)]
+        ),
+        "empty list never blocks"
+    )
+    expect(
+        DisabledAppMatcher.isBlocked(
+            listed: [safari],
+            running: [(bundleIdentifier: "com.apple.Safari", path: nil)]
+        ),
+        "bundle id match blocks"
+    )
+    expect(
+        !DisabledAppMatcher.isBlocked(
+            listed: [safari],
+            running: [(bundleIdentifier: "com.apple.finder", path: nil)]
+        ),
+        "other bundle does not block"
+    )
+    expect(
+        DisabledAppMatcher.isBlocked(
+            listed: [safari],
+            running: [(bundleIdentifier: nil, path: "/Applications/Safari.app")]
+        ),
+        "path match blocks when bundle id is missing"
+    )
+
+    let dropData = URL(fileURLWithPath: "/Applications/Safari.app").dataRepresentation
+    let dropped = DisabledAppResolver.url(fromDropItem: dropData)
+    expect(dropped?.path.hasSuffix("Safari.app") == true, "drop item Data becomes a file URL")
+
+    let candidates = [
+        URL(fileURLWithPath: "/Applications/Safari.app"),
+        URL(fileURLWithPath: "/System/Applications/Calculator.app"),
+        URL(fileURLWithPath: "/System/Cryptexes/App/System/Applications/Calculator.app")
+    ]
+    if let url = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+        let app = DisabledAppResolver.from(url: url)
+        expect(app != nil, "resolver reads a real .app")
+        expect(!(app?.bundleIdentifier.isEmpty ?? true), "resolver gets a bundle id")
+        expect(app?.displayName.isEmpty == false, "resolver gets a display name")
+    }
+    expect(
+        DisabledAppResolver.from(url: URL(fileURLWithPath: "/tmp/not-an-app.txt")) == nil,
+        "non-app drop is ignored"
+    )
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
 testThemeLibraryAndSpawn()
 testBloomCompositeVisibleOnWhite()
 testEffectColoring()
+testDisabledApps()
 testTrailAnchorStale()
 testFXSettings()
 testL10n()

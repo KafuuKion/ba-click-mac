@@ -37,7 +37,7 @@ struct FXSettings: Codable {
     static let defaultLanguage: String = "auto"
     static let defaultClickCountEnabled: Bool = false
     static let defaultClickCount: Int = 0
-    static let defaultForceTopmost: Bool = false
+    static let defaultDisabledApps: [DisabledApp] = []
     static let defaultClickBrightness: Float = 1.0
     static let defaultClickDiskOpacity: Float = 1.0
     static let defaultTriangleOpacity: Float = 1.0
@@ -83,9 +83,8 @@ struct FXSettings: Codable {
     /// Count how many click effects fire (persisted total).
     var clickCountEnabled: Bool
     var clickCount: Int
-    /// Force-topmost: render above menus/Dock/launchers/lock screen via a
-    /// dedicated high-level SkyLight space (private API, opt-in).
-    var forceTopmost: Bool
+    /// Pause all effects while any of these apps is running.
+    var disabledApps: [DisabledApp]
     var clickBrightness: Float
     var clickDiskOpacity: Float
     var triangleOpacity: Float
@@ -124,7 +123,7 @@ struct FXSettings: Codable {
         language = Self.defaultLanguage
         clickCountEnabled = Self.defaultClickCountEnabled
         clickCount = Self.defaultClickCount
-        forceTopmost = Self.defaultForceTopmost
+        disabledApps = Self.defaultDisabledApps
         clickBrightness = Self.defaultClickBrightness
         clickDiskOpacity = Self.defaultClickDiskOpacity
         triangleOpacity = Self.defaultTriangleOpacity
@@ -168,7 +167,7 @@ struct FXSettings: Codable {
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? Self.defaultLanguage
         clickCountEnabled = try c.decodeIfPresent(Bool.self, forKey: .clickCountEnabled) ?? Self.defaultClickCountEnabled
         clickCount = try c.decodeIfPresent(Int.self, forKey: .clickCount) ?? Self.defaultClickCount
-        forceTopmost = try c.decodeIfPresent(Bool.self, forKey: .forceTopmost) ?? Self.defaultForceTopmost
+        disabledApps = try c.decodeIfPresent([DisabledApp].self, forKey: .disabledApps) ?? Self.defaultDisabledApps
         clickBrightness = try c.decodeIfPresent(Float.self, forKey: .clickBrightness) ?? Self.defaultClickBrightness
         clickDiskOpacity = try c.decodeIfPresent(Float.self, forKey: .clickDiskOpacity) ?? Self.defaultClickDiskOpacity
         triangleOpacity = try c.decodeIfPresent(Float.self, forKey: .triangleOpacity) ?? Self.defaultTriangleOpacity
@@ -192,7 +191,7 @@ struct FXSettings: Codable {
         case bloomStrength, bloomLevels, bloomDiffusion, bloomThreshold
         case bloomFalloff, bloomBoost
         case enabled, trailAlwaysVisible, powerConnectedOnly, autoUpdateCheck
-        case language, clickCountEnabled, clickCount, forceTopmost
+        case language, clickCountEnabled, clickCount, disabledApps
         case rightClickEnabled, middleClickEnabled
         case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
         case shardFlickerEnabled, trailColorMode, trailColor, trailColorEnd
@@ -200,6 +199,9 @@ struct FXSettings: Codable {
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))
+
+    /// Dropped settings that older files may still contain.
+    private static let ignoredLegacyKeys: Set<String> = ["forceTopmost"]
 
     static func load() -> FXSettings {
         let candidates = FXSettings.candidateURLs()
@@ -244,7 +246,7 @@ struct FXSettings: Codable {
     private static func warnUnknownKeys(in data: Data, url: URL) {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let dict = object as? [String: Any] else { return }
-        for key in dict.keys where !knownKeys.contains(key) {
+        for key in dict.keys where !knownKeys.contains(key) && !ignoredLegacyKeys.contains(key) {
             dlog("[settings] WARNING: unknown key '\(key)' in \(url.path) (ignored)")
         }
     }

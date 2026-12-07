@@ -354,7 +354,7 @@ final class UpdateManager: ObservableObject {
         sleep 1
         if [ ! -d "$NEW_APP" ]; then
           log "ERROR: new app missing at $NEW_APP"
-          open "https://github.com/HarryHello/ba-click-mac/releases"
+          open "\(AppInfo.releasesURL.absoluteString)"
           hdiutil detach "$MOUNT" >/dev/null 2>&1 || true
           rm -f "$DMG" "$SELF" || true
           exit 1
@@ -366,7 +366,7 @@ final class UpdateManager: ObservableObject {
         REQ="$(/usr/bin/codesign -d -r- "$CURRENT_APP" 2>&1 | sed -n 's/^designated => //p')"
         if [ -z "$REQ" ] || ! /usr/bin/codesign --verify --strict -R="$REQ" "$NEW_APP" >>"$LOG" 2>&1; then
           log "ERROR: signature check failed for $NEW_APP — refusing to replace"
-          open "https://github.com/HarryHello/ba-click-mac/releases"
+          open "\(AppInfo.releasesURL.absoluteString)"
           hdiutil detach "$MOUNT" >/dev/null 2>&1 || true
           rm -f "$DMG" "$SELF" || true
           exit 1
@@ -386,7 +386,7 @@ final class UpdateManager: ObservableObject {
           fi
           rm -rf "$STAGE"
           log "ERROR: failed to replace $CURRENT_APP"
-          open "https://github.com/HarryHello/ba-click-mac/releases"
+          open "\(AppInfo.releasesURL.absoluteString)"
         fi
         hdiutil detach "$MOUNT" >/dev/null 2>&1 || true
         rm -f "$DMG" "$SELF" || true

@@ -59,9 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let powerMonitor = PowerMonitor()
     /// Last known AC-power state (updated by `powerMonitor`).
     private var onACPower = PowerMonitor.isOnACPower
-    /// True while the overlay windows live in the force-topmost SkyLight
-    /// space; toggling OFF rebuilds them to return to normal Spaces.
-    private var topmostDelegated = false
+    /// True while a user-listed app is running and effects must stay paused.
+    private var listedAppBlocked = false
     /// Adaptive draw pacing: under GPU contention (other apps squeezing the
     /// GPU) ticks slow down and the trail head would lag the cursor — this
     /// skips every second DRAW while sampling stays full-rate.
@@ -169,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.applyCurrentSettings()
         }
         powerMonitor.start()
-        applyTopmostState()
+        refreshListedAppBlock()
 
         // Auto update check shortly after launch (opt-out; throttled + silent).
         if store.model.autoUpdateCheck {
@@ -193,6 +192,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.setOverlaysHiddenForScreenshotUI(active)
         }
         screenshotUIMonitor.start()
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshListedAppBlock()
+        }
+        workspace.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshListedAppBlock()
+        }
 
         startRenderTimer()
 
@@ -266,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let timer = Timer(timeInterval: Self.housekeepingInterval, repeats: true) { [weak self] _ in
             self?.updateStatus()
             self?.updateFullscreenState()
-            self?.reassertTopmostIfNeeded()
+            self?.refreshListedAppBlock()
             self?.checkStall()
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -478,9 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Keep one transparent overlay aligned with each attached display:
     /// resize in place when frames merely changed, rebuild when displays were
     /// added/removed.
-    /// Tear down and recreate one overlay per display. Also the way OUT of
-    /// force-topmost mode: destroyed windows leave the SkyLight space, the
-    /// fresh ones are normal-window-level again.
+    /// Tear down and recreate one overlay per display.
     private func rebuildOverlays(device: MTLDevice) {
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }
@@ -496,7 +509,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             label.frame.origin.y = primaryOverlay.screenFrame.height - 50
             primaryOverlay.view.addSubview(label)
         }
-        applyTopmostState()
         if !fullscreenHidden && !screenshotUIMonitor.isActive {
             overlays.forEach { $0.window.orderFrontRegardless() }
         }
@@ -523,37 +535,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let first = overlays.first {
             statusLabel?.frame.origin.y = first.screenFrame.height - 50
-        }
-    }
-
-    /// Watchdog: with the manual render timer, a stall can only happen if the
-    /// main runloop was blocked (Space animation, Mission Control, etc.). If
-    /// the timer is running but no draw callback has fired for >0.5s, force
-    /// one frame immediately and reassert the layer.
-    /// Force-topmost must survive sleep and WindowServer state resets: the
-    /// SkyLight space assignment is session-scoped and gets dropped when the
-    /// system sleeps, silently returning the overlays to their normal
-    /// (floating) level while our "delegated" flag stays true. Every
-    /// housekeeping tick, verify each overlay's reported CGWindowLayer and
-    /// re-delegate into the high-level space when it fell back below the
-    /// screen-lock level (300).
-    private func reassertTopmostIfNeeded() {
-        guard store.model.forceTopmost, topmostDelegated, !fullscreenHidden,
-              !screenshotUIMonitor.isActive,
-              SkyLightSpace.shared.available else { return }
-        guard let list = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly], kCGNullWindowID
-        ) as? [[String: Any]] else { return }
-        let layers = Dictionary(uniqueKeysWithValues: list.compactMap { info -> (Int, Int)? in
-            guard let n = info[kCGWindowNumber as String] as? Int,
-                  let l = info[kCGWindowLayer as String] as? Int else { return nil }
-            return (n, l)
-        })
-        let stale = overlays.contains { overlay in
-            layers[overlay.window.windowNumber].map { $0 < 300 } ?? true
-        }
-        if stale {
-            overlays.forEach { SkyLightSpace.shared.delegateWindow($0.window) }
         }
     }
 
@@ -585,8 +566,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Effects availability: the master switch AND, when the battery-saver
     /// toggle is on, AC power (desktops without a battery always count as AC).
+    /// Also paused while any app in the disable-list is running.
     private var effectsAllowed: Bool {
-        store.model.enabled && (!store.model.powerConnectedOnly || onACPower)
+        store.model.enabled
+            && (!store.model.powerConnectedOnly || onACPower)
+            && !listedAppBlocked
     }
 
     /// Whether input may spawn effects right now. The overlays are intentionally
@@ -602,31 +586,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Apply the current settings and refresh the render loop. Called on any
     /// settings change and on power-state changes (battery saver).
     private func applyCurrentSettings() {
+        listedAppBlocked = listedAppsAreRunning()
         applySettingsToRenderers()
         syncRenderTimer()
-        applyTopmostState()
         if !effectsAllowed {
             overlays.forEach { $0.renderer.particleSystem.clear() }
         }
     }
 
-    /// Force-topmost: delegate the overlay windows into the high-level
-    /// SkyLight space (above menus/Dock/launchers/lock screen). Turning it
-    /// OFF cannot un-delegate, so the overlays are rebuilt fresh — same path
-    /// as display changes, visible for a fraction of a second.
-    private func applyTopmostState() {
-        if store.model.forceTopmost {
-            guard SkyLightSpace.shared.available else { return }
-            if !topmostDelegated {
-                overlays.forEach { SkyLightSpace.shared.delegateWindow($0.window) }
-                topmostDelegated = true
+    private func listedAppsAreRunning() -> Bool {
+        DisabledAppMatcher.isBlocked(
+            listed: store.model.disabledApps,
+            running: NSWorkspace.shared.runningApplications.map {
+                (bundleIdentifier: $0.bundleIdentifier, path: $0.bundleURL?.path)
             }
-        } else if topmostDelegated {
-            topmostDelegated = false
-            if let device = overlays.first?.view.device ?? MTLCreateSystemDefaultDevice() {
-                rebuildOverlays(device: device)
-            }
-        }
+        )
+    }
+
+    private func refreshListedAppBlock() {
+        let blocked = listedAppsAreRunning()
+        guard blocked != listedAppBlocked else { return }
+        applyCurrentSettings()
     }
 
     /// Start the manual render loop at the configured refresh rate
@@ -787,8 +767,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // intentionally invisible and must not replay on the way out.
             screenDirty = true
             overlays.forEach { $0.renderer.particleSystem.clear() }
-            // alphaValue as well as orderOut: in force-topmost mode the
-            // windows live in a SkyLight space that may ignore ordering.
             overlays.forEach { $0.window.alphaValue = 0 }
             overlays.forEach { $0.window.orderOut(nil) }
         } else {
@@ -799,7 +777,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             startRenderTimer()
             overlays.forEach {
                 $0.window.alphaValue = 1
-                if !store.model.forceTopmost { $0.window.level = Self.overlayWindowLevel }
+                $0.window.level = Self.overlayWindowLevel
                 $0.window.orderFrontRegardless()
             }
             reapplyTransparency()

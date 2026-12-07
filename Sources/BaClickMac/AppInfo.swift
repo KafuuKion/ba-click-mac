@@ -8,12 +8,12 @@ import Foundation
 /// Versioning (docs/requirements.md §6): a feature group bumps y in x.y.z
 /// (`+0.1`); a bug fix or in-version iteration bumps z (`+0.0.1`).
 enum AppInfo {
-    static let repoURL = URL(string: "https://github.com/HarryHello/ba-click-mac")!
-    static let releasesURL = URL(string: "https://github.com/HarryHello/ba-click-mac/releases")!
-    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/HarryHello/ba-click-mac/releases/latest")!
+    static let repoURL = URL(string: "https://github.com/KafuuKion/ba-click-mac")!
+    static let releasesURL = URL(string: "https://github.com/KafuuKion/ba-click-mac/releases")!
+    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/KafuuKion/ba-click-mac/releases/latest")!
 
     /// Keep in sync with `VERSION` in build.sh.
-    static let fallbackVersion = "1.3.0"
+    static let fallbackVersion = "1.4.0"
 
     /// Current running version. Bundled builds carry it in the Info.plist
     /// (written by build.sh); the raw binary falls back to the source default.

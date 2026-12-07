@@ -46,18 +46,6 @@ enum ShaderSource {
         return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
     }
 
-    // Near-white sprites disappear on a light desktop (src-over of white).
-    // Pull them to a mid-tone of the same chroma so they remain a tint, not a
-    // dirty navy sheet and not a washed-out white.
-    float3 desktopVisibleTint(float3 srgb) {
-        float3 c = clamp(srgb, 0.0, 1.0);
-        float lum = dot(c, float3(0.2126, 0.7152, 0.0722));
-        float3 chroma = c - float3(lum);
-        float pull = smoothstep(0.72, 0.92, lum);
-        float3 mid = float3(lum) * (1.0 - pull) + float3(0.52) * pull;
-        return clamp(mid + chroma * (1.0 + 0.8 * pull), 0.0, 1.0);
-    }
-
     vertex TexturedVertexOut textured_vertex(
         const device TexturedVertex *vertices [[buffer(0)]],
         constant float2 &viewportSize [[buffer(1)]],
@@ -101,7 +89,7 @@ enum ShaderSource {
         float textureAlpha = s.r;
         float3 emission = s.rgb * max(in.color, float3(0.0)) * textureAlpha * max(emissionScale, 0.0);
         float alpha = textureAlpha * clamp(in.particleAlpha, 0.0, 1.0);
-        float3 srgb = desktopVisibleTint(float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b)));
+        float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * alpha, alpha);
     }
 
@@ -119,7 +107,7 @@ enum ShaderSource {
         textureAlpha = clamp(textureAlpha, 0.0, 1.0);
         float3 emission = max(in.color, float3(0.0)) * max(emissionScale, 0.0) * textureAlpha;
         float alpha = textureAlpha * clamp(in.coverageOpacity, 0.0, 1.0);
-        float3 srgb = desktopVisibleTint(float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b)));
+        float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * alpha, alpha);
     }
 
@@ -164,7 +152,7 @@ enum ShaderSource {
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
         float coverage = s.a * particleAlpha * clamp(in.coverageFactor, 0.0, 1.0);
         float3 emission = s.rgb * max(in.color, float3(0.0)) * coverage;
-        float3 srgb = desktopVisibleTint(float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b)));
+        float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
     }
 
@@ -178,7 +166,7 @@ enum ShaderSource {
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
         float coverage = s.a * particleAlpha * clamp(in.coverageFactor, 0.0, 1.0);
         float3 emission = s.rgb * coverage;
-        float3 srgb = desktopVisibleTint(float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b)));
+        float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
     }
 
@@ -200,7 +188,7 @@ enum ShaderSource {
         float textureShape = max(max(s.r, s.g), s.b);
         float coverage = s.a * textureShape * particleAlpha * coverageFactor;
         float3 emission = s.rgb * max(in.color, float3(0.0)) * particleAlpha;
-        float3 srgb = desktopVisibleTint(float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b)));
+        float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
     }
 
@@ -331,14 +319,11 @@ enum ShaderSource {
         // so the overall glow is visible, stays smooth toward a bright but
         // narrow core (no flat filled blob), ~1/r^2-like.
         float a = clamp(lum / (lum + max(falloff, 0.05)), 0.0, 1.0);
-        // Lighten the deep-blue halo toward the game's bright cyan glow.
+        // Keep the original MXFinalBloom cyan mix. Premultiplied src-over so
+        // the halo stays visible on a light desktop without a muddy navy sheet.
         float3 n = e / lum;
-        float3 lightCyan = float3(0.45, 0.82, 1.0);
-        n = mix(n, lightCyan, 0.7);
-        n = desktopVisibleTint(n);
-        // Premultiplied src-over. Alpha 0 additive washed the halo to white on
-        // light desktops; a mid-cyan tint is allowed to darken a little so the
-        // glow stays visible without a muddy navy sheet.
+        float3 lightCyan = float3(0.6, 0.9, 1.0);
+        n = mix(n, lightCyan, 0.45);
         return float4(n * a, a);
     }
     """
@@ -347,20 +332,9 @@ enum ShaderSource {
 /// CPU-side copy of the bloom overlay pixel so tests can check compositing
 /// without starting the GUI. The Metal `bloom_add_fragment` must stay in sync.
 enum BloomComposite {
-    static func desktopVisibleTint(_ srgb: SIMD3<Float>) -> SIMD3<Float> {
-        let c = SIMD3(min(max(srgb.x, 0), 1), min(max(srgb.y, 0), 1), min(max(srgb.z, 0), 1))
-        let lum = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
-        let chroma = c - SIMD3(repeating: lum)
-        let pull = smoothstep(0.72, 0.92, lum)
-        let mid = SIMD3(repeating: lum) * (1 - pull) + SIMD3(repeating: 0.52) * pull
-        let out = mid + chroma * (1 + 0.8 * pull)
-        return SIMD3(min(max(out.x, 0), 1), min(max(out.y, 0), 1), min(max(out.z, 0), 1))
-    }
-
     static func haloOverlay(normalizedEnergy n: SIMD3<Float>, coverage a: Float) -> SIMD4<Float> {
-        let lightCyan = SIMD3<Float>(0.45, 0.82, 1.0)
-        var tint = n + (lightCyan - n) * 0.7
-        tint = desktopVisibleTint(tint)
+        let lightCyan = SIMD3<Float>(0.6, 0.9, 1.0)
+        let tint = n + (lightCyan - n) * 0.45
         let alpha = max(a, 0)
         return SIMD4(tint.x * alpha, tint.y * alpha, tint.z * alpha, alpha)
     }
@@ -368,10 +342,5 @@ enum BloomComposite {
     /// Opaque desktop under a premultiplied overlay sample (WindowServer src-over).
     static func over(desktop: SIMD3<Float>, overlay: SIMD4<Float>) -> SIMD3<Float> {
         SIMD3(overlay.x, overlay.y, overlay.z) + desktop * (1 - overlay.w)
-    }
-
-    private static func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
-        let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
-        return t * t * (3 - 2 * t)
     }
 }

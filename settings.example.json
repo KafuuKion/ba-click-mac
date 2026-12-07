@@ -30,5 +30,6 @@
   "particleColor": "#5FC5FF",
   "particlePalette": [],
   "themeAssets": [],
+  "disabledApps": [],
   "refreshRate": 60
 }
