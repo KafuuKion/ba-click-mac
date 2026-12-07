@@ -161,6 +161,16 @@ func testSettingsStore() {
     expect(store.model.ringScale == 1.25, "clickScale sets ringScale")
     expect(store.model.shardScale == 1.25, "clickScale sets shardScale")
 
+    // Requirement 5: slider min is 20% of the previous 0.4 floor; max stays 1.6.
+    expect(approx(FXSettings.clickScaleMinPrevious, 0.4), "previous clickScale min is 0.4")
+    expect(approx(FXSettings.clickScaleMin, 0.08), "clickScale min is 20% of 0.4")
+    expect(approx(FXSettings.clickScaleMin, FXSettings.clickScaleMinPrevious * 0.2), "clickScale min = 20% of previous min")
+    expect(approx(FXSettings.clickScaleMax, 1.6), "clickScale max unchanged")
+    store.clickScaleBinding().wrappedValue = FXSettings.clickScaleMin
+    expect(approx(store.model.diskScale, 0.08), "clickScale accepts the new minimum")
+    expect(approx(store.model.ringScale, 0.08), "clickScale min applies to rings")
+    expect(approx(store.model.shardScale, 0.08), "clickScale min applies to shards")
+
     // persist writes JSON to the cwd settings.json (persistURL picks it).
     try? "{}".write(to: tmp.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
     store.persist()

@@ -235,3 +235,11 @@
 - 旧`palette_tool.py`解码漏读`uniqueCount`（`>iii`只吃3个`qint32`），编码值无法往返。改为`>iiii`并加上`test`自测。
 - 新增`set_palette.py`：默认只打印粉色位`#FCC1E0`的编码值。旧稿会直接写`~/.snipaste/config.ini`，这会改本机正在用的Snipaste配置，改为必须显式`--write`。
 - 未对本机`~/.snipaste/config.ini`执行写入，未重启Snipaste。色板界面改色、Apply、文字标注验证仍在「待用户许可的本机操作」。
+
+### 第5项：点击效果最小范围（2026-12-07）
+
+- 「点击效果大小」对应`clickScaleBinding()`，同时写入`diskScale`/`ringScale`/`shardScale`，放缩圆盘、弧光、碎片。
+- 滑杆下限从`0.4`改为`0.08`（`0.4 × 20%`），上限仍为`1.6`。常量放在`FXSettings.clickScaleMin`/`clickScaleMax`。
+- 默认值仍是`0.8`，已有配置不迁移。
+- 单元测试覆盖：新下限是旧下限的20%、上限不变、绑定可写成`0.08`。`./test.sh` 465项通过；`./build.sh`通过。
+- 未启动GUI。滑到最低时的视觉确认见本文件开头清单第5条。

@@ -201,7 +201,7 @@ The app reads `settings.json` from the **current working directory**, the **exec
 
 | Key | Default | Meaning / 含义 |
 |---|---|---|
-| `diskScale` | `0.8` | Center disk size multiplier / 中心圆盘尺寸倍率 |
+| `diskScale` | `0.8` | Center disk size multiplier; panel slider `clickScaleMin...clickScaleMax` (`0.08...1.6`) writes this with `ringScale` and `shardScale` / 中心圆盘尺寸倍率；面板「点击效果大小」滑杆范围`0.08...1.6`，同时写入`ringScale`和`shardScale` |
 | `ringScale` | `0.8` | Arc (弧光) radius multiplier / 弧光半径倍率 |
 | `shardScale` | `0.8` | Shard size/speed multiplier / 碎片大小与速度倍率 |
 | `trailScale` | `2.2` | Trail width multiplier / 光迹宽度倍率 |

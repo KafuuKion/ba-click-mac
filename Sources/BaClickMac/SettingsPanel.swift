@@ -51,7 +51,7 @@ struct SettingsPanelView: View {
 
             slider(L10n.t("trailThickness"), value: store.binding(\.trailScale), range: 0.5...5.0)
             slider(L10n.t("trailGlow"), value: store.binding(\.trailBloomStrength), range: 0...8.0)
-            slider(L10n.t("clickSize"), value: store.clickScaleBinding(), range: 0.4...1.6)
+            slider(L10n.t("clickSize"), value: store.clickScaleBinding(), range: FXSettings.clickScaleMin...FXSettings.clickScaleMax)
             slider(L10n.t("clickBrightness"), value: store.binding(\.clickBrightness), range: 0...3.0)
             slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
             slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0)

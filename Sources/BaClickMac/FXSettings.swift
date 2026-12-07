@@ -12,6 +12,11 @@ struct FXSettings: Codable {
     static let defaultDiskScale: Float = 0.8
     static let defaultRingScale: Float = 0.8
     static let defaultShardScale: Float = 0.8
+    /// Previous panel minimum for the unified click-size slider. The current
+    /// minimum is 20% of this value (requirement 5).
+    static let clickScaleMinPrevious: Float = 0.4
+    static let clickScaleMin: Float = clickScaleMinPrevious * 0.2
+    static let clickScaleMax: Float = 1.6
     static let defaultTrailScale: Float = 2.2
     static let defaultShowInFullscreen: Bool = true
     static let defaultClickBloomStrength: Float = 0.1
