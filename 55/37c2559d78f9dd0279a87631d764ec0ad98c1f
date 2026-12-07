@@ -1,0 +1,79 @@
+Sources/BaClickMac/ParticleSystem.swift
+  s_40f501b31c8455::t_bb3e5a91d1afad 48-49
+  s_40f501b31c8455::t_c569077061bb0f 182-183
+  s_40f501b31c8455::t_de76ef91526663 27-28
+  s_40f501b31c8455::t_481da10483df77 224-225
+settings.example.json
+  s_40f501b31c8455::t_0849990ffda1bf 25
+README.md
+  s_40f501b31c8455::t_9a1cb382016980 24
+  s_40f501b31c8455::t_1fa020fda6bba0 224
+CHANGELOG.md
+  s_40f501b31c8455::t_a41fca30d20e3a 13
+Sources/BaClickMac/SettingsStore.swift
+  s_40f501b31c8455::t_75845a5e6926e4 80-81,84,87-101,105-118
+  s_40f501b31c8455::t_5fd8b15d56d9d0 35-37
+Sources/BaClickMac/SettingsPanel.swift
+  s_40f501b31c8455::t_93bfb2041d8323 251-253
+  s_40f501b31c8455::t_9111a08e71ceb2 198-217
+  s_40f501b31c8455::t_a09754d724c87a 64-87
+  s_40f501b31c8455::t_d1449dd0683beb 380-382
+  s_40f501b31c8455::t_c4a97f515b40db 372-379,383-393
+Sources/BaClickMac/Shaders.swift
+  s_40f501b31c8455::t_5b4a9978cede39 159-172
+Sources/BaClickMac/L10n.swift
+  s_40f501b31c8455::t_95291e10ca9b2b 68-69,71-73
+  s_40f501b31c8455::t_4e40bfaac7a197 70
+  s_40f501b31c8455::t_26fb1c46a55726 153-158
+docs/requirements.md
+  s_40f501b31c8455::t_04ef5a9c4cd1ec 214
+  s_40f501b31c8455::t_c88f3c10f76862 184-191
+Sources/BaClickMac/FXSettings.swift
+  s_40f501b31c8455::t_68c36c8f9a1ed3 49
+  s_40f501b31c8455::t_6ee3bd960bb7ba 117
+  s_40f501b31c8455::t_aae19b28a0dcfe 86
+  s_40f501b31c8455::t_27ed623d5d898a 154
+  s_40f501b31c8455::t_aecacf0a81dfa2 168
+Tests/main.swift
+  s_40f501b31c8455::t_767045ea2c6271 840-841
+  s_40f501b31c8455::t_0a502537a838e2 737-779,783-813
+  s_40f501b31c8455::t_0a1fc12f2d1bc5 714-727
+  s_40f501b31c8455::t_b612dd6bd2a5ad 780-782
+  s_40f501b31c8455::t_fa2fc05aefb438 127-131
+Sources/BaClickMac/ThemeAsset.swift
+  s_40f501b31c8455::t_95f222833ce9d9 1-225
+docs/progress.md
+  s_40f501b31c8455::t_2f91bc50c29df6 261-269
+PROJECT.md
+  s_40f501b31c8455::t_962126e0b2f40e 50
+  s_40f501b31c8455::t_93ef65ddf67666 49
+Sources/BaClickMac/Renderer.swift
+  s_40f501b31c8455::t_26c7fe9dfcd962 136
+  s_40f501b31c8455::t_fd62d752c355b5 270
+  s_40f501b31c8455::t_859fe49f3cf97d 526-531
+  s_40f501b31c8455::t_f74b21f8f2e1fa 157
+  s_40f501b31c8455::t_cad341882957fc 495
+  s_40f501b31c8455::t_87b5fdcefed6d7 99
+  s_40f501b31c8455::t_69f23f38d8fd04 594,602,607-611,614-629,639-640,644,649-661
+  s_40f501b31c8455::t_9ae4cdbf5e1b9d 52
+  s_40f501b31c8455::t_e76cd2514ee4ba 230-235
+  s_40f501b31c8455::t_1a3076fa38fc51 395
+  s_40f501b31c8455::t_7220fbc6255db1 315,320,329-330
+  s_40f501b31c8455::t_051b8562e97c64 302-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "5537c2559d78f9dd0279a87631d764ec0ad98c1f",
+  "prompts": {},
+  "sessions": {
+    "s_40f501b31c8455": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c050e975-b458-4d0d-a83a-0355deb0d30a",
+        "model": "headless"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
