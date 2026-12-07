@@ -576,7 +576,11 @@ final class Renderer: NSObject, MTKViewDelegate {
             let alpha = BAEval.number(BAEffect.shards.alphaKeys, progress)
             guard alpha > 0.01 else { continue }
 
-            let size = shard.size * BAEval.hermite(BAEffect.shards.sizeKeys, progress)
+            let size = ParticleSystem.shardDrawSize(
+                spawnedSize: shard.size,
+                progress: progress,
+                triangleScale: settings.triangleScale
+            )
             let color = BAEval.color(BAEffect.shards.colorKeys, progress)
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
             // Original FX_TEX_Triangle_02_1 is a 2x1 atlas: left frame is the

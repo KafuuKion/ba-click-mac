@@ -41,6 +41,11 @@ struct FXSettings: Codable {
     static let defaultClickBrightness: Float = 1.0
     static let defaultClickDiskOpacity: Float = 1.0
     static let defaultTriangleOpacity: Float = 1.0
+    /// Global triangle/shard size. Independent of click-size (disk/ring/shardScale).
+    /// Item 6 SVG size percents are relative to this value (1.0 = 100%).
+    static let defaultTriangleScale: Float = 1.0
+    static let triangleScaleMin: Float = 0
+    static let triangleScaleMax: Float = 4.0
     static let defaultRefreshRate: Int = 60
 
     var diskScale: Float
@@ -76,6 +81,7 @@ struct FXSettings: Codable {
     var clickBrightness: Float
     var clickDiskOpacity: Float
     var triangleOpacity: Float
+    var triangleScale: Float
     var refreshRate: Int
 
     init() {
@@ -105,6 +111,7 @@ struct FXSettings: Codable {
         clickBrightness = Self.defaultClickBrightness
         clickDiskOpacity = Self.defaultClickDiskOpacity
         triangleOpacity = Self.defaultTriangleOpacity
+        triangleScale = Self.defaultTriangleScale
         refreshRate = Self.defaultRefreshRate
     }
 
@@ -140,6 +147,7 @@ struct FXSettings: Codable {
         clickBrightness = try c.decodeIfPresent(Float.self, forKey: .clickBrightness) ?? Self.defaultClickBrightness
         clickDiskOpacity = try c.decodeIfPresent(Float.self, forKey: .clickDiskOpacity) ?? Self.defaultClickDiskOpacity
         triangleOpacity = try c.decodeIfPresent(Float.self, forKey: .triangleOpacity) ?? Self.defaultTriangleOpacity
+        triangleScale = try c.decodeIfPresent(Float.self, forKey: .triangleScale) ?? Self.defaultTriangleScale
         refreshRate = try c.decodeIfPresent(Int.self, forKey: .refreshRate) ?? Self.defaultRefreshRate
     }
 
@@ -153,7 +161,7 @@ struct FXSettings: Codable {
         case enabled, trailAlwaysVisible, powerConnectedOnly, autoUpdateCheck
         case language, clickCountEnabled, clickCount, forceTopmost
         case rightClickEnabled, middleClickEnabled
-        case clickBrightness, clickDiskOpacity, triangleOpacity, refreshRate
+        case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, refreshRate
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

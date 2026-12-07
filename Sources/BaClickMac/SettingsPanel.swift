@@ -54,6 +54,7 @@ struct SettingsPanelView: View {
             slider(L10n.t("clickSize"), value: store.clickScaleBinding(), range: FXSettings.clickScaleMin...FXSettings.clickScaleMax)
             slider(L10n.t("clickBrightness"), value: store.binding(\.clickBrightness), range: 0...3.0)
             slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
+            slider(L10n.t("triangleScale"), value: store.binding(\.triangleScale), range: FXSettings.triangleScaleMin...FXSettings.triangleScaleMax)
             slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0)
 
             Divider()

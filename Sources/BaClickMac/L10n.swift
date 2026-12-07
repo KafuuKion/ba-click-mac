@@ -63,6 +63,7 @@ enum L10n {
         "clickBrightness": ("点击效果亮度", "Click Brightness"),
         // 不透明度: higher value = more opaque (matches the 0...1 slider logic).
         "clickDiskOpacity": ("点击圆盘不透明度", "Click Disk Opacity"),
+        "triangleScale": ("三角粒子大小", "Triangle Particle Size"),
         "triangleOpacity": ("三角粒子不透明度", "Triangle Opacity"),
         "refreshRate": ("效果刷新率", "Refresh Rate"),
 
@@ -141,6 +142,7 @@ enum L10n {
         "clickSize": "クリックエフェクトのサイズ",
         "clickBrightness": "クリックエフェクトの明るさ",
         "clickDiskOpacity": "中心円の不透明度",
+        "triangleScale": "三角パーティクルのサイズ",
         "triangleOpacity": "三角粒子の不透明度",
         "refreshRate": "リフレッシュレート",
         "checkForUpdates": "アップデートを確認",

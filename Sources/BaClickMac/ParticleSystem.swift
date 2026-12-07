@@ -59,6 +59,12 @@ final class ParticleSystem {
         pendingClicks.append(position)
     }
 
+    /// Draw size for a shard/triangle. `triangleScale` is the global size
+    /// control (requirement 7) and the 100% baseline for SVG themes.
+    static func shardDrawSize(spawnedSize: Float, progress: Float, triangleScale: Float) -> Float {
+        spawnedSize * BAEval.hermite(BAEffect.shards.sizeKeys, progress) * triangleScale
+    }
+
     /// Trail anchors older than this are stale: with per-display routing the
     /// cursor was being fed to ANOTHER display (or the loop was idle-stopped),
     /// so the delta from such an anchor spans the whole absence and would

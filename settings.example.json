@@ -20,6 +20,7 @@
   "autoUpdateCheck": true,
   "clickBrightness": 1.0,
   "clickDiskOpacity": 1.0,
+  "triangleScale": 1.0,
   "triangleOpacity": 1.0,
   "refreshRate": 60
 }

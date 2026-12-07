@@ -102,6 +102,11 @@ func testParticleSystem() {
     expect(ps4.pendingClicks.isEmpty, "clear drops queued clicks")
     ps4.update(now: 1000)
     expect(ps4.bursts.isEmpty, "queued click does not replay after clear")
+
+    let base = ParticleSystem.shardDrawSize(spawnedSize: 10, progress: 0.5, triangleScale: 1.0)
+    let doubled = ParticleSystem.shardDrawSize(spawnedSize: 10, progress: 0.5, triangleScale: 2.0)
+    expect(approx(doubled, base * 2), "triangleScale 2 doubles shard draw size")
+    expect(approx(ParticleSystem.shardDrawSize(spawnedSize: 10, progress: 0.5, triangleScale: 0), 0), "triangleScale 0 hides shards")
 }
 
 // MARK: - SettingsStore reset to defaults
@@ -170,6 +175,12 @@ func testSettingsStore() {
     expect(approx(store.model.diskScale, 0.08), "clickScale accepts the new minimum")
     expect(approx(store.model.ringScale, 0.08), "clickScale min applies to rings")
     expect(approx(store.model.shardScale, 0.08), "clickScale min applies to shards")
+
+    store.model.triangleScale = 2.0
+    store.clickScaleBinding().wrappedValue = 1.0
+    expect(approx(store.model.triangleScale, 2.0), "clickScale does not overwrite triangleScale")
+    store.binding(\.triangleScale).wrappedValue = 1.5
+    expect(approx(store.model.triangleScale, 1.5), "triangleScale binding writes through")
 
     // persist writes JSON to the cwd settings.json (persistURL picks it).
     try? "{}".write(to: tmp.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
@@ -620,6 +631,9 @@ func testFXSettings() {
     expect(defaults.clickBrightness == 1.0, "default clickBrightness = 1.0")
     expect(defaults.clickDiskOpacity == 1.0, "default clickDiskOpacity = 1.0")
     expect(defaults.triangleOpacity == 1.0, "default triangleOpacity = 1.0")
+    expect(defaults.triangleScale == 1.0, "default triangleScale = 1.0")
+    expect(approx(FXSettings.triangleScaleMin, 0), "triangleScale min is 0")
+    expect(approx(FXSettings.triangleScaleMax, 4.0), "triangleScale max is 4")
     expect(defaults.refreshRate == 60, "default refreshRate = 60")
 
     let tmp = FileManager.default.temporaryDirectory
@@ -681,6 +695,16 @@ func testFXSettings() {
         roundtrip2.language == "ja" && roundtrip2.clickCount == 42 && roundtrip2.forceTopmost == true,
         "language + click count + forceTopmost round-trip"
     )
+
+    let fragment3 = Data(#"{"triangleScale": 2.5}"#.utf8)
+    let decoded3 = try! JSONDecoder().decode(FXSettings.self, from: fragment3)
+    expect(approx(decoded3.triangleScale, 2.5), "triangleScale decodes")
+    expect(decoded3.diskScale == 0.8, "triangleScale file keeps click-size defaults")
+    let roundtrip3 = try! JSONDecoder().decode(
+        FXSettings.self,
+        from: try! JSONEncoder().encode(decoded3)
+    )
+    expect(approx(roundtrip3.triangleScale, 2.5), "triangleScale round-trips")
 
     // persistURL prefers an existing cwd settings.json. (Build the expected URL
     // the same way persistURL does — the cwd is /private/var/... while the

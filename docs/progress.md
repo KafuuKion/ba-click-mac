@@ -243,3 +243,11 @@
 - 默认值仍是`0.8`，已有配置不迁移。
 - 单元测试覆盖：新下限是旧下限的20%、上限不变、绑定可写成`0.08`。`./test.sh` 465项通过；`./build.sh`通过。
 - 未启动GUI。滑到最低时的视觉确认见本文件开头清单第5条。
+
+### 第7项：全局三角粒子大小（2026-12-07）
+
+- 新增设置`triangleScale`，默认`1.0`，面板滑杆`0...4`。
+- 只在绘制时乘到碎片尺寸（`ParticleSystem.shardDrawSize`），不改生成时的速度和散开半径，也不改圆盘/弧光。
+- `clickScaleBinding()`仍同时写`diskScale`/`ringScale`/`shardScale`，但不写`triangleScale`，两者独立。
+- 第6项每个SVG的尺寸百分比将以`triangleScale = 1.0`为100%基准。
+- 未启动GUI。视觉确认见本文件开头清单第6条。

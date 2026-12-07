@@ -220,6 +220,7 @@ The app reads `settings.json` from the **current working directory**, the **exec
 | `middleClickEnabled` | `true` | Spawn the click effect on middle-click (button 3) / 中键点击触发效果 |
 | `clickBrightness` | `1.0` | Click effect brightness / 点击效果亮度 |
 | `clickDiskOpacity` | `1.0` | Click disk opacity (higher = more opaque) / 点击圆盘不透明度（越高越实） |
+| `triangleScale` | `1.0` | Global triangle/shard size (`0...4`); independent of click size; 100% baseline for SVG themes / 全局三角粒子大小（`0...4`），与点击效果大小独立，也是SVG主题尺寸百分比的100%基准 |
 | `triangleOpacity` | `1.0` | Triangle particle opacity (higher = more opaque) / 三角粒子不透明度（越高越实） |
 | `refreshRate` | `60` | Render refresh rate (30/60/120/240) / 渲染刷新率 |
 
