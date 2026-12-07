@@ -15,9 +15,8 @@
 |---|---|
 | `docs/requirements.md` | 用户原始需求（逐字）、理解口径、实现决策、待确认问题 |
 | `docs/progress.md` | 按时间顺序的进展、当前状态、事故记录 |
-| `docs/research.md` | 截图窗口选择器与 Snipaste 窗口识别调研、来源链接、本机实验数据 |
+| `docs/research.md` | 截图窗口选择器与Snipaste窗口识别调研、来源链接、本机实验数据 |
 | `README.md` | 上游项目说明（功能、构建方式） |
-| `snipaste/README.md` | 相邻维护：Snipaste 热键守护与调色板，含脚本、配置基线和状态 |
 | `Sources/BaClickMac/main.swift` | 应用入口、单实例检查 |
 | `Sources/BaClickMac/SingleInstance.swift` | `flock` 单实例实现 |
 | `Sources/BaClickMac/InstanceActivation.swift` | 第二个实例通知已运行实例打开设置面板 |
@@ -49,6 +48,6 @@
 - 2026-12-07追加第5至8项：默认决策见`docs/requirements.md` D9。第5、6、7、8项均已实现，视觉确认见`docs/progress.md`待本机操作清单。
 - 测试：`./test.sh` 556项通过，0失败；`./build.sh`通过。`./build-app.sh`本轮未再跑（不启动GUI）。
 - 用户已确认接受常驻103。
-- 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、色板改色、第5至8项视觉确认。
-- Snipaste`Interface/palette`编解码脚本已修好往返解码，默认不写本机配置。
+- 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、第5至8项视觉确认。
+- Snipaste热键守护和调色板不属于本fork，只留在本机`snipaste/`（gitignore）。曾经混入的提交仍在origin历史里，当前树不再跟踪。
 - 第1、2项及后续文档已推送到fork的`origin/main`。不向`upstream`推送，是否发PR另行决定。

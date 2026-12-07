@@ -8,12 +8,10 @@
 
 1. 用`⌘⇧4`加空格点选一个普通应用窗口，确认系统窗口截图能保存，选中的不是BA Click叠层。
 2. 用Snipaste做一次区域截图，确认画面不含点击特效和拖尾。
-3. 下次登录后执行`$HOME/Library/Application Support/SnipasteHotkeyGuard/guard.sh --check`，确认输出为`registered`，并查看`~/Library/Logs/SnipasteHotkeyGuard.log`没有多余重启。
-4. Snipaste色板：打开環境設定→インターフェース→第三子页，把粉色改为`#FCC1E0`并Apply。退出Snipaste后确认`~/.snipaste/config.ini`写出`[Interface] palette`，备份该值。做一次文字标注，确认自动边框仍然可见。Paster快速条可能仍是默认色，以完整色板为准。
-5. 第5项视觉确认：把「点击效果大小」滑到最低，确认圆盘、弧光、碎片约为原先最小尺寸的20%，上限看起来不变。
-6. 第7项视觉确认：拖「三角粒子大小」，确认只改变碎片/三角，圆盘和弧光不变；与「点击效果大小」叠加符合预期。
-7. 第8项视觉确认：白底（浅色网页或空白文档）上拖尾外发光不再把背景压暗；深色背景上发光仍然可见。无法在不启动GUI时测帧率，本机同时看一下是否明显掉帧。
-8. 第6项视觉确认：在设置面板导入若干SVG，确认替换三角粒子（不是叠加）、启用/禁用、概率、尺寸百分比生效；全部禁用后回退三角。
+3. 第5项视觉确认：把「点击效果大小」滑到最低，确认圆盘、弧光、碎片约为原先最小尺寸的20%，上限看起来不变。
+4. 第7项视觉确认：拖「三角粒子大小」，确认只改变碎片/三角，圆盘和弧光不变；与「点击效果大小」叠加符合预期。
+5. 第8项视觉确认：白底（浅色网页或空白文档）上拖尾外发光不再把背景压暗；深色背景上发光仍然可见。无法在不启动GUI时测帧率，本机同时看一下是否明显掉帧。
+6. 第6项视觉确认：在设置面板导入若干SVG，确认替换三角粒子（不是叠加）、启用/禁用、概率、尺寸百分比生效；全部禁用后回退三角。
 
 ## 2026-12-06
 
@@ -203,38 +201,16 @@
 - 本轮只记录，不实现。待确认问题见 `docs/requirements.md` 5.4。
 - 用户要求：后续仅在绝对必要时发送截图快捷键，因为需要并行使用这台Mac。
 
-### Snipaste 维护
+### Snipaste维护已移出本fork（2026-12-07）
 
-- 热键守护脚本已安装到 `~/Library/Application Support/SnipasteHotkeyGuard/guard.sh`，登录项已改为执行该脚本。健康实例不重启、停止实例可拉起、Automator 端到端测试均通过；真实登录周期待验证。
-- 调色板：已逆向 `Interface/palette` 的 base64 + qCompress + QDataStream 格式，并做过写入实验。配置能被解析和回写，但 Paste 窗口的快速预设条仍显示默认色，说明该键不驱动可见预设。可见粉色实测为 `#FFAEC9`。
-- 脚本、配置基线、格式说明和状态已归档到 `snipaste/`，不包含截图、日志等缓存。
-- 详情见 `snipaste/README.md` 和 `snipaste/palette-format.md`。
-
-### Snipaste 调色板追加实验（同日）
-
-- 用与 Snipaste 自身一致的 2 行 × 10 色格式复测：20 格全写 `#FF0000`，重启后配置保留，Paste 预设条仍显示默认 20 色。确认可见预设条不读 `Interface/palette`。
-- 二进制复扫：20 个默认色不以 RGB/BGR 三字节、`0xAARRGGBB` LE/BE 四字节或字符串存在，反汇编中也没有对应立即数；默认色在运行时构造。
-- 发现 Paster 工具条第 5 个图标为当前色方块，帮助文档把自定义颜色指向「bigger color button」；语言资源有「Click or drag the color buttons to customize the palette.」，色板自定义交互待验证。
-- 下一步和回退方案已写入 `snipaste/README.md` 的「2026-12-07 追加实验」「下一步」两节。
-
-### Snipaste 色板编辑器定位（同日）
-
-- 在二进制里找到免费版環境設定 → インターフェース → 第三子页的色板编辑器：`group_palette`、`colorBoard`、`pb_applyPalette`、`pb_importPalette`、`pb_exportPalette`，提示文字为「Click or drag the color buttons to customize the palette.」。
-- 代码路径显示 ColorPicker 会读取 `Interface/palette` 的主行并填充 `ColorBoardWidget`；Paster 的 2×10 快速条是另一个控件。
-- 下一步需要一次界面操作：在色板编辑器里把粉色改为 `#FCC1E0` 并 Apply，然后验证文字标注边框。已记入本文件开头的「待用户许可的本机操作」。
+Snipaste热键守护和调色板不属于本fork。已从版本库取消跟踪，仅本机`snipaste/`（gitignore）。曾经混入的提交仍在origin历史里：`a364a267edcdfa0f388069532b1ba449f785bd27`、`d3bcc7ef8b354e7a8d49a1aa550c1446938a12d2`、`3f85d17e52dc9cfb2766e9fb1948062340204513`、`19bba2b7ba6f7aa947bc748037a75c4628d2b927`。当前树不再含这些文件。若要从GitHub历史里也挖除，需要改写历史并force push，本轮未做。BA Click叠层常驻layer 103、`sharingType = .none`，以及`docs/research.md`里对Snipaste检测器的调研，仍是本仓库第2项的内容。
 
 ### 第1、2项已推送到origin（2026-12-07）
 
 - `git push origin HEAD`：`3f3a502..3f85d17`，`main`与`origin/main`同步。
-- 包含第1、2项实现与验证，以及2026-12-07需求记录和Snipaste维护文档。没有向`upstream`推送，没有开PR。
+- 包含第1、2项实现与验证，以及2026-12-07的BA Click需求记录。没有向`upstream`推送，没有开PR。
 - 第1、2项不重做。常驻layer103已由用户确认，本轮保持。
 - 第5至8项的待确认问题按「不等确认」的默认决策执行，见`docs/requirements.md` D9。实现顺序：5→7→8→6。
-
-### Snipaste调色板脚本（仅代码，2026-12-07）
-
-- 旧`palette_tool.py`解码漏读`uniqueCount`（`>iii`只吃3个`qint32`），编码值无法往返。改为`>iiii`并加上`test`自测。
-- 新增`set_palette.py`：默认只打印粉色位`#FCC1E0`的编码值。旧稿会直接写`~/.snipaste/config.ini`，这会改本机正在用的Snipaste配置，改为必须显式`--write`。
-- 未对本机`~/.snipaste/config.ini`执行写入，未重启Snipaste。色板界面改色、Apply、文字标注验证仍在「待用户许可的本机操作」。
 
 ### 第5项：点击效果最小范围（2026-12-07）
 
@@ -242,7 +218,7 @@
 - 滑杆下限从`0.4`改为`0.08`（`0.4 × 20%`），上限仍为`1.6`。常量放在`FXSettings.clickScaleMin`/`clickScaleMax`。
 - 默认值仍是`0.8`，已有配置不迁移。
 - 单元测试覆盖：新下限是旧下限的20%、上限不变、绑定可写成`0.08`。`./test.sh` 465项通过；`./build.sh`通过。
-- 未启动GUI。滑到最低时的视觉确认见本文件开头清单第5条。
+- 未启动GUI。滑到最低时的视觉确认见本文件开头清单第3条。
 
 ### 第7项：全局三角粒子大小（2026-12-07）
 
@@ -250,14 +226,14 @@
 - 只在绘制时乘到碎片尺寸（`ParticleSystem.shardDrawSize`），不改生成时的速度和散开半径，也不改圆盘/弧光。
 - `clickScaleBinding()`仍同时写`diskScale`/`ringScale`/`shardScale`，但不写`triangleScale`，两者独立。
 - 第6项每个SVG的尺寸百分比将以`triangleScale = 1.0`为100%基准。
-- 未启动GUI。视觉确认见本文件开头清单第6条。
+- 未启动GUI。视觉确认见本文件开头清单第4条。
 
 ### 第8项：尾迹外发光白底不变暗（2026-12-07）
 
 - 原因：不是缺additive pass。halo把深蓝写成非0 alpha后，窗口src-over到白底会压暗。分析见`docs/research.md`第7节。
 - 改动：`bloom_add_fragment`返回alpha 0；additive管线alpha为`Zero/One`，不抬窗口alpha。无新pass、无屏幕录制。
 - 单元测试覆盖：旧src-over会压暗白色、新alpha 0不会、黑底上仍有光、shader源码含`float4(n * a, 0.0)`。
-- 未启动GUI。白底/深色底观感和帧率见本文件开头清单第7条。
+- 未启动GUI。白底/深色底观感和帧率见本文件开头清单第5条。
 
 ### 第6项：SVG主题替换三角粒子（2026-12-07）
 
@@ -266,7 +242,7 @@
 - 尺寸：`triangleScale * (sizePercent / 100)`。SVG保留原色，不乘BA粒子色，不解释SVG内部动画。
 - 设置面板：导入走`NSOpenPanel`（sheet，不`activate`应用）。可禁用和移除。测试不打开真实面板，用`ThemeLibrary.importSVGs(from:)`。
 - 「恢复默认设置」保留已导入主题，和点击统计一样当作用户库而不是调参。
-- 未启动GUI。导入、替换、概率、尺寸、回退三角的视觉确认见本文件开头清单第8条。
+- 未启动GUI。导入、替换、概率、尺寸、回退三角的视觉确认见本文件开头清单第6条。
 
 ### 第3、4项：本轮不接着做（2026-12-07）
 

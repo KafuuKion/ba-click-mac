@@ -5,3 +5,4 @@ build/
 settings.json
 __pycache__/
 *.pyc
+snipaste/
