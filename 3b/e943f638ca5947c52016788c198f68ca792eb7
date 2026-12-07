@@ -1,0 +1,102 @@
+Sources/BaClickMac/AppInfo.swift
+  s_b85db5ec4c2df5::t_dcd8cc24af8f28 16
+settings.example.json
+  s_b85db5ec4c2df5::t_187e098971e76f 25-31
+Sources/BaClickMac/L10n.swift
+  s_b85db5ec4c2df5::t_8d882441821b3c 171-188,191,194
+  s_b85db5ec4c2df5::t_3bd30781dc2c7b 66-86,89,92
+CHANGELOG.md
+  s_b85db5ec4c2df5::t_b7a9eeecc587cf 9-22
+Sources/BaClickMac/ScreenshotMode.swift
+  s_b85db5ec4c2df5::t_4933ee5b02b0be 12-17,26-28,69,78-81,84-86,90,95-108
+Sources/BaClickMac/SettingsStore.swift
+  s_b85db5ec4c2df5::t_3deaa8c34343aa 105-141
+docs/requirements.md
+  s_b85db5ec4c2df5::t_8e8a4f55058cc5 37-38
+  s_b85db5ec4c2df5::t_7468772fbb3b81 198-206
+  s_b85db5ec4c2df5::t_53ab7229062d05 231
+Sources/BaClickMac/ThemeAsset.swift
+  s_b85db5ec4c2df5::t_913c58ecf54268 17-18,24-25,28,36-37,45
+  s_b85db5ec4c2df5::t_5aa0eebda71a70 91-95
+  s_b85db5ec4c2df5::t_168684e11979a6 220-222
+  s_b85db5ec4c2df5::t_01260600b023de 56
+Sources/BaClickMac/Renderer.swift
+  s_b85db5ec4c2df5::t_efd0155d9e006d 303-306
+  s_b85db5ec4c2df5::t_eb8a8d3d022d6f 616,623
+  s_b85db5ec4c2df5::t_77c08bf38c79a9 718-721
+  s_b85db5ec4c2df5::t_1f8c271b27ac40 757
+  s_b85db5ec4c2df5::t_310b6e92dfc4fc 236
+  s_b85db5ec4c2df5::t_939d007ec24772 603
+  s_b85db5ec4c2df5::t_d6f0908dc7a139 716-717
+  s_b85db5ec4c2df5::t_e17e330d0b07e3 1024-1033
+build.sh
+  s_b85db5ec4c2df5::t_61b8df783e27c7 21
+Sources/BaClickMac/ParticleSystem.swift
+  s_b85db5ec4c2df5::t_6e91298b97595c 190-191
+  s_b85db5ec4c2df5::t_a103a6338f1c9d 52-56
+  s_b85db5ec4c2df5::t_6a00be698ba97c 233-234,239-244
+  s_b85db5ec4c2df5::t_63cd52cb948782 29-30
+Tests/main.swift
+  s_b85db5ec4c2df5::t_731603320a4d35 664-666
+  s_b85db5ec4c2df5::t_78b061cca4e3d8 240-243
+  s_b85db5ec4c2df5::t_d40be5d9cb4539 748-749,751-761
+  s_b85db5ec4c2df5::t_b4a652c09341b5 476-477,479,484-494,496-499
+  s_b85db5ec4c2df5::t_3ab4ddd5d2ab1f 834-836
+  s_b85db5ec4c2df5::t_459433ab7c6520 495,500
+  s_b85db5ec4c2df5::t_9dc043cd76636d 750
+  s_b85db5ec4c2df5::t_c10ab8fe83b22c 858,865,867-871,873-874,876-881,883-902
+  s_b85db5ec4c2df5::t_d8653cd73b5033 909-910
+README.md
+  s_b85db5ec4c2df5::t_e3fdb67e396177 20
+  s_b85db5ec4c2df5::t_1323206e1d0d12 24
+  s_b85db5ec4c2df5::t_e42e4c451e2a44 223-232
+docs/progress.md
+  s_b85db5ec4c2df5::t_5780577f22b7fc 270,279-293,295
+  s_b85db5ec4c2df5::t_b08862a7c9ba5a 9-14
+PROJECT.md
+  s_b85db5ec4c2df5::t_dfdca5656e84a8 47-49,51
+  s_b85db5ec4c2df5::t_d0193b0fd3ec52 54
+Sources/BaClickMac/FXSettings.swift
+  s_b85db5ec4c2df5::t_36b8705f9939ae 198-199
+  s_b85db5ec4c2df5::t_1215f7d6d11dfa 134-140
+  s_b85db5ec4c2df5::t_3e279b2e342bdb 178-184
+  s_b85db5ec4c2df5::t_ed715858170295 51-57
+  s_b85db5ec4c2df5::t_3ca3fa9dbb8391 95-102
+Sources/BaClickMac/EffectColor.swift
+  s_b85db5ec4c2df5::t_855ce41a24527a 1-135
+Sources/BaClickMac/SettingsPanel.swift
+  s_b85db5ec4c2df5::t_52ecb9929057a2 288
+  s_b85db5ec4c2df5::t_10320e41830234 61-107
+  s_b85db5ec4c2df5::t_c03d5ae4ce776c 124-126
+  s_b85db5ec4c2df5::t_5395ab23fdb7d7 262
+  s_b85db5ec4c2df5::t_3fa5e563275949 210-212
+  s_b85db5ec4c2df5::t_b69a1cd5831f5f 12
+  s_b85db5ec4c2df5::t_68d0fd87f3cff9 313
+Sources/BaClickMac/Shaders.swift
+  s_b85db5ec4c2df5::t_d1f86a0e2b8e94 122
+  s_b85db5ec4c2df5::t_92b7c3f592c233 49-60
+  s_b85db5ec4c2df5::t_8d2363e0cc5899 181
+  s_b85db5ec4c2df5::t_c29d550f5ecae4 336-342,350-359,361-365,372-375
+  s_b85db5ec4c2df5::t_755a43c6f86760 104
+  s_b85db5ec4c2df5::t_3df51c6661a4bf 203
+  s_b85db5ec4c2df5::t_70ac128884d0a9 167
+Sources/BaClickMac/AppDelegate.swift
+  s_b85db5ec4c2df5::t_e3b36b44feec97 457
+  s_b85db5ec4c2df5::t_89ece5c55e2c2b 469
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "3be943f638ca5947c52016788c198f68ca792eb7",
+  "prompts": {},
+  "sessions": {
+    "s_b85db5ec4c2df5": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c2fa2f03-eadf-49a2-a47e-b43cf2405594",
+        "model": "headless"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
