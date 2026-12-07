@@ -46,6 +46,7 @@ struct FXSettings: Codable {
     static let defaultTriangleScale: Float = 1.0
     static let triangleScaleMin: Float = 0
     static let triangleScaleMax: Float = 4.0
+    static let defaultThemeAssets: [ThemeAsset] = []
     static let defaultRefreshRate: Int = 60
 
     var diskScale: Float
@@ -82,6 +83,7 @@ struct FXSettings: Codable {
     var clickDiskOpacity: Float
     var triangleOpacity: Float
     var triangleScale: Float
+    var themeAssets: [ThemeAsset]
     var refreshRate: Int
 
     init() {
@@ -112,6 +114,7 @@ struct FXSettings: Codable {
         clickDiskOpacity = Self.defaultClickDiskOpacity
         triangleOpacity = Self.defaultTriangleOpacity
         triangleScale = Self.defaultTriangleScale
+        themeAssets = Self.defaultThemeAssets
         refreshRate = Self.defaultRefreshRate
     }
 
@@ -148,6 +151,7 @@ struct FXSettings: Codable {
         clickDiskOpacity = try c.decodeIfPresent(Float.self, forKey: .clickDiskOpacity) ?? Self.defaultClickDiskOpacity
         triangleOpacity = try c.decodeIfPresent(Float.self, forKey: .triangleOpacity) ?? Self.defaultTriangleOpacity
         triangleScale = try c.decodeIfPresent(Float.self, forKey: .triangleScale) ?? Self.defaultTriangleScale
+        themeAssets = try c.decodeIfPresent([ThemeAsset].self, forKey: .themeAssets) ?? Self.defaultThemeAssets
         refreshRate = try c.decodeIfPresent(Int.self, forKey: .refreshRate) ?? Self.defaultRefreshRate
     }
 
@@ -161,7 +165,7 @@ struct FXSettings: Codable {
         case enabled, trailAlwaysVisible, powerConnectedOnly, autoUpdateCheck
         case language, clickCountEnabled, clickCount, forceTopmost
         case rightClickEnabled, middleClickEnabled
-        case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, refreshRate
+        case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

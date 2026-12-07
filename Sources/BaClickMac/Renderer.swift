@@ -49,6 +49,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let ringPipeline: MTLRenderPipelineState
     private let trailPipeline: MTLRenderPipelineState
     private let trianglePipeline: MTLRenderPipelineState
+    private let svgPipeline: MTLRenderPipelineState
     private let bloomAddPipeline: MTLRenderPipelineState
     private let prefilterPipeline: MTLRenderPipelineState
     private let downsamplePipeline: MTLRenderPipelineState
@@ -95,6 +96,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let ringTexture: MTLTexture
     private let triangleTexture: MTLTexture
     private let trailTexture: MTLTexture
+    private var themeTextures: [String: MTLTexture] = [:]
 
     private var hdrSceneTexture: MTLTexture?
     private var bloomDownTextures: [MTLTexture] = []
@@ -131,6 +133,7 @@ final class Renderer: NSObject, MTKViewDelegate {
               let diskFragment = library.makeFunction(name: "disk_fragment"),
               let ringFragment = library.makeFunction(name: "ring_fragment"),
               let triangleFragment = library.makeFunction(name: "triangle_fragment"),
+              let svgFragment = library.makeFunction(name: "svg_fragment"),
               let trailFragment = library.makeFunction(name: "trail_fragment"),
               let trailSceneFragment = library.makeFunction(name: "trail_scene_fragment"),
               let diskSceneFragment = library.makeFunction(name: "disk_scene_fragment"),
@@ -151,6 +154,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         self.settings = FXSettings.load()
         particleSystem.ringScale = settings.ringScale
         particleSystem.shardScale = settings.shardScale
+        particleSystem.themeAssets = settings.themeAssets
         dlog("[renderer] bloomEnabled=\(self.bloomEnabled) settings=disk\(settings.diskScale) ring\(settings.ringScale)")
 
         let samplerDescriptor = MTLSamplerDescriptor()
@@ -223,6 +227,12 @@ final class Renderer: NSObject, MTKViewDelegate {
                 fragmentFunction: triangleFragment,
                 pixelFormat: view.colorPixelFormat
             )
+            self.svgPipeline = try Renderer.makePipeline(
+                device: device,
+                vertexFunction: texturedVertex,
+                fragmentFunction: svgFragment,
+                pixelFormat: view.colorPixelFormat
+            )
             self.bloomAddPipeline = try Renderer.makeAdditivePipeline(
                 device: device,
                 vertexFunction: fullscreenVertex,
@@ -257,6 +267,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         view.delegate = self
         currentView = view
         updateProjection(view: view)
+        syncThemeTextures()
     }
 
     // MARK: - MTKViewDelegate
@@ -288,6 +299,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         settings = newSettings
         particleSystem.ringScale = newSettings.ringScale
         particleSystem.shardScale = newSettings.shardScale
+        particleSystem.themeAssets = newSettings.themeAssets
+        syncThemeTextures()
     }
 
     func draw(in view: MTKView) {
@@ -299,11 +312,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         var diskVertices: [TexturedVertex] = []
         var ringVertices: [RingVertex] = []
         var triangleVertices: [TexturedVertex] = []
+        var svgVertices: [String: [TexturedVertex]] = [:]
         var trailVertices: [TexturedVertex] = []
 
         appendDisks(to: &diskVertices)
         appendRings(to: &ringVertices)
-        appendShards(to: &triangleVertices)
+        appendShards(triangles: &triangleVertices, svgs: &svgVertices)
         appendTrail(to: &trailVertices, now: now)
 
         guard let commandBuffer = commandQueue.makeCommandBuffer() else {
@@ -312,7 +326,8 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         // Skip all bloom work when nothing is on screen (idle = near-zero GPU).
         let hasContent = !diskVertices.isEmpty || !ringVertices.isEmpty ||
-            !triangleVertices.isEmpty || !trailVertices.isEmpty
+            !triangleVertices.isEmpty || !trailVertices.isEmpty ||
+            svgVertices.contains(where: { !$0.value.isEmpty })
 
         // 1) MXFinalBloom-style multi-level bloom on a single HDR scene.
         if bloomEnabled, hasContent,
@@ -377,6 +392,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 disk: diskVertices,
                 ring: ringVertices,
                 triangle: triangleVertices,
+                svg: svgVertices,
                 trail: trailVertices,
                 encoder: encoder
             )
@@ -476,6 +492,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         disk: [TexturedVertex],
         ring: [RingVertex],
         triangle: [TexturedVertex],
+        svg: [String: [TexturedVertex]] = [:],
         trail: [TexturedVertex],
         encoder: MTLRenderCommandEncoder,
         sceneTarget: Bool = false
@@ -506,6 +523,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         drawTextured(vertices: trail, texture: trailTexture, pipeline: trailPipeline, encoder: encoder)
         drawTextured(vertices: triangle, texture: triangleTexture, pipeline: trianglePipeline, encoder: encoder)
+        if !sceneTarget {
+            for (id, vertices) in svg {
+                guard let texture = themeTextures[id], !vertices.isEmpty else { continue }
+                drawTextured(vertices: vertices, texture: texture, pipeline: svgPipeline, encoder: encoder)
+            }
+        }
     }
 
     // MARK: - Geometry building
@@ -568,7 +591,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func appendShards(to vertices: inout [TexturedVertex]) {
+    private func appendShards(triangles: inout [TexturedVertex], svgs: inout [String: [TexturedVertex]]) {
         for shard in particleSystem.shards {
             let progress = Float(shard.ageMs / shard.lifetimeMs)
             guard progress >= 0, progress < 1 else { continue }
@@ -576,31 +599,66 @@ final class Renderer: NSObject, MTKViewDelegate {
             let alpha = BAEval.number(BAEffect.shards.alphaKeys, progress)
             guard alpha > 0.01 else { continue }
 
-            let size = ParticleSystem.shardDrawSize(
+            let baseSize = ParticleSystem.shardDrawSize(
                 spawnedSize: shard.size,
                 progress: progress,
                 triangleScale: settings.triangleScale
             )
+            let useSVG = ThemeSampler.isUsable(shard.themeId, assets: settings.themeAssets)
+                && shard.themeId.flatMap({ themeTextures[$0] }) != nil
+            let size = baseSize * (useSVG ? ThemeSampler.sizeMultiplier(for: shard.themeId, assets: settings.themeAssets) : 1)
+            guard size > 0.5 else { continue }
+
             let color = BAEval.color(BAEffect.shards.colorKeys, progress)
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
+            if useSVG, let id = shard.themeId {
+                var batch = svgs[id] ?? []
+                appendTexturedSprite(
+                    center: shard.position,
+                    size: size,
+                    angle: 0,
+                    uvMin: SIMD2(0, 0),
+                    uvMax: SIMD2(1, 1),
+                    color: material,
+                    particleAlpha: alpha * settings.triangleOpacity,
+                    coverageFactor: 1,
+                    to: &batch
+                )
+                svgs[id] = batch
+                continue
+            }
             // Original FX_TEX_Triangle_02_1 is a 2x1 atlas: left frame is the
             // base triangle, right frame is its vertical flip.
             let frame = shard.textureFrame % 2
             let uMin = Float(frame) * 0.5
             let uMax = uMin + 0.5
-            let uvMin = SIMD2<Float>(uMin, 0)
-            let uvMax = SIMD2<Float>(uMax, 1)
             appendTexturedSprite(
                 center: shard.position,
                 size: size,
                 angle: 0,
-                uvMin: uvMin,
-                uvMax: uvMax,
+                uvMin: SIMD2<Float>(uMin, 0),
+                uvMax: SIMD2<Float>(uMax, 1),
                 color: material,
                 particleAlpha: alpha * settings.triangleOpacity,
                 coverageFactor: 1,
-                to: &vertices
+                to: &triangles
             )
+        }
+    }
+
+    private func syncThemeTextures() {
+        let ids = Set(settings.themeAssets.map(\.id))
+        for id in themeTextures.keys where !ids.contains(id) {
+            themeTextures.removeValue(forKey: id)
+        }
+        for asset in settings.themeAssets {
+            if themeTextures[asset.id] != nil { continue }
+            let url = ThemeLibrary.fileURL(for: asset)
+            if let texture = SVGRasterizer.makeTexture(device: device, url: url) {
+                themeTextures[asset.id] = texture
+            } else {
+                dlog("[theme] rasterize failed: \(asset.displayName)")
+            }
         }
     }
 

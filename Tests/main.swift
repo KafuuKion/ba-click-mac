@@ -124,6 +124,11 @@ func testSettingsResetToDefaults() {
     expect(store.model.enabled == true, "reset: enabled back to default")
     expect(store.model.powerConnectedOnly == false, "reset: powerConnectedOnly back to default")
     expect(store.model.clickCount == 42, "reset: statistics survive the reset")
+    store.model.themeAssets = [
+        ThemeAsset(id: "keep-me", storedName: "keep-me.svg", displayName: "keep")
+    ]
+    store.resetToDefaults()
+    expect(store.model.themeAssets.count == 1 && store.model.themeAssets[0].id == "keep-me", "reset: imported themes survive")
 }
 
 // MARK: - Trail anchor staleness (cross-display shard storm)
@@ -706,6 +711,20 @@ func testFXSettings() {
     )
     expect(approx(roundtrip3.triangleScale, 2.5), "triangleScale round-trips")
 
+    let fragment4 = Data(#"{"themeAssets":[{"id":"a1","storedName":"a1.svg","displayName":"star","enabled":false,"probability":25,"sizePercent":250}]}"#.utf8)
+    let decoded4 = try! JSONDecoder().decode(FXSettings.self, from: fragment4)
+    expect(decoded4.themeAssets.count == 1, "themeAssets decodes")
+    expect(decoded4.themeAssets[0].id == "a1", "themeAsset id")
+    expect(decoded4.themeAssets[0].enabled == false, "themeAsset enabled")
+    expect(approx(decoded4.themeAssets[0].probability, 25), "themeAsset probability")
+    expect(approx(decoded4.themeAssets[0].sizePercent, 250), "themeAsset sizePercent")
+    let roundtrip4 = try! JSONDecoder().decode(
+        FXSettings.self,
+        from: try! JSONEncoder().encode(decoded4)
+    )
+    expect(roundtrip4.themeAssets[0].displayName == "star", "themeAssets round-trip")
+    expect(FXSettings().themeAssets.isEmpty, "default themeAssets is empty")
+
     // persistURL prefers an existing cwd settings.json. (Build the expected URL
     // the same way persistURL does — the cwd is /private/var/... while the
     // temp dir URL is /var/..., so a direct string comparison would differ.)
@@ -713,6 +732,83 @@ func testFXSettings() {
     let expectedCwdURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         .appendingPathComponent("settings.json")
     expect(FXSettings.persistURL() == expectedCwdURL, "persistURL prefers existing cwd file")
+}
+
+func testThemeSampler() {
+    let a = ThemeAsset(id: "a", storedName: "a.svg", displayName: "a", enabled: true, probability: 25, sizePercent: 250)
+    let b = ThemeAsset(id: "b", storedName: "b.svg", displayName: "b", enabled: true, probability: 75, sizePercent: 100)
+    let off = ThemeAsset(id: "off", storedName: "off.svg", displayName: "off", enabled: false, probability: 100, sizePercent: 100)
+    let zero = ThemeAsset(id: "zero", storedName: "zero.svg", displayName: "zero", enabled: true, probability: 0, sizePercent: 50)
+
+    expect(ThemeSampler.pickId(assets: [], roll: 0.5) == nil, "empty list falls back")
+    expect(ThemeSampler.pickId(assets: [off, zero], roll: 0.1) == nil, "disabled and zero-weight fall back")
+    expect(ThemeSampler.pickId(assets: [a, b], roll: 0) == "a", "roll 0 picks first weight")
+    expect(ThemeSampler.pickId(assets: [a, b], roll: 0.2) == "a", "roll inside first weight")
+    expect(ThemeSampler.pickId(assets: [a, b], roll: 0.3) == "b", "roll into second weight")
+    expect(ThemeSampler.pickId(assets: [off, a, b], roll: 0.2) == "a", "disabled assets are skipped")
+    expect(approx(ThemeSampler.sizeMultiplier(for: "a", assets: [a, b]), 2.5), "250% is 2.5x triangleScale")
+    expect(approx(ThemeSampler.sizeMultiplier(for: "zero", assets: [zero]), 0.5), "50% size")
+    expect(approx(ThemeSampler.sizeMultiplier(for: "off", assets: [off]), 1), "disabled id falls back to 1")
+    expect(approx(ThemeSampler.sizeMultiplier(for: nil, assets: [a]), 1), "nil id is triangle size")
+    expect(ThemeSampler.isUsable("a", assets: [a, b]), "enabled asset is usable")
+    expect(!ThemeSampler.isUsable("off", assets: [off]), "disabled asset is not usable")
+    expect(!ThemeSampler.isUsable(nil, assets: [a]), "nil is not usable")
+
+    let base = ParticleSystem.shardDrawSize(spawnedSize: 10, progress: 0.5, triangleScale: 2)
+    let scaled = base * ThemeSampler.sizeMultiplier(for: "a", assets: [a])
+    expect(approx(scaled, base * 2.5), "SVG size iterates off triangleScale")
+}
+
+func testThemeLibraryAndSpawn() {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ba-themes-\(UUID().uuidString)")
+    ThemeLibrary.directoryOverride = tmp
+    defer {
+        ThemeLibrary.directoryOverride = nil
+        try? FileManager.default.removeItem(at: tmp)
+    }
+
+    let svg = tmp.appendingPathComponent("dot.svg")
+    try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    let svgText = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" fill=\"#ff0000\"/></svg>"
+    try? svgText.write(to: svg, atomically: true, encoding: .utf8)
+
+    let added = ThemeLibrary.importSVGs(from: [svg, tmp.appendingPathComponent("nope.png")])
+    expect(added.count == 1, "only SVG files import")
+    expect(FileManager.default.fileExists(atPath: ThemeLibrary.fileURL(for: added[0]).path), "copied into themes dir")
+    expect(SVGRasterizer.cgImage(url: ThemeLibrary.fileURL(for: added[0])) != nil, "SVG rasterizes to a bitmap")
+
+    let oldCwd = FileManager.default.currentDirectoryPath
+    FileManager.default.changeCurrentDirectoryPath(tmp.path)
+    defer { FileManager.default.changeCurrentDirectoryPath(oldCwd) }
+    let store = SettingsStore()
+    store.addThemeAssets(from: [svg])
+    expect(store.model.themeAssets.count >= 1, "store appends imported assets")
+    let importedId = store.model.themeAssets[0].id
+    store.themeBinding(importedId, \.probability).wrappedValue = 40
+    expect(approx(store.model.themeAssets[0].probability, 40), "theme probability writes through")
+    store.themeBinding(importedId, \.sizePercent).wrappedValue = 300
+    expect(approx(store.model.themeAssets[0].sizePercent, 300), "theme size writes through")
+    store.themeBinding(importedId, \.enabled).wrappedValue = false
+    expect(store.model.themeAssets[0].enabled == false, "theme enabled writes through")
+
+    let ps = ParticleSystem()
+    ps.setViewportHeight(1080)
+    ps.themeAssets = [
+        ThemeAsset(id: "star", storedName: "star.svg", displayName: "star", enabled: true, probability: 100, sizePercent: 100)
+    ]
+    ps.themePickRoll = { 0.1 }
+    ps.addClick(at: SIMD2(10, 10))
+    ps.update(now: 1000)
+    expect(ps.shards.allSatisfy { $0.themeId == "star" }, "enabled SVG replaces triangle shards")
+
+    ps.clear()
+    ps.themeAssets[0].enabled = false
+    ps.addClick(at: SIMD2(10, 10))
+    ps.update(now: 2000)
+    expect(ps.shards.allSatisfy { $0.themeId == nil }, "all disabled falls back to triangle")
+
+    store.removeThemeAsset(id: importedId)
+    expect(store.model.themeAssets.allSatisfy { $0.id != importedId }, "remove drops the asset")
 }
 
 func testBloomCompositeDoesNotDarkenWhite() {
@@ -741,6 +837,8 @@ func testBloomCompositeDoesNotDarkenWhite() {
 
 testBAEval()
 testParticleSystem()
+testThemeSampler()
+testThemeLibraryAndSpawn()
 testBloomCompositeDoesNotDarkenWhite()
 testTrailAnchorStale()
 testFXSettings()

@@ -156,6 +156,20 @@ enum ShaderSource {
         return float4(srgb * coverage, coverage);
     }
 
+    // Imported SVG shards: keep the file's own colors (no BA particle tint).
+    fragment float4 svg_fragment(
+        TexturedVertexOut in [[stage_in]],
+        texture2d<float> tex [[texture(0)]],
+        sampler samp [[sampler(0)]]
+    ) {
+        float4 s = tex.sample(samp, in.uv);
+        float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
+        float coverage = s.a * particleAlpha * clamp(in.coverageFactor, 0.0, 1.0);
+        float3 emission = s.rgb * coverage;
+        float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
+        return float4(srgb * coverage, coverage);
+    }
+
     // Trail: Trail_03. Emission does not get modulated by alpha.
     // Window (SDR) trail: tone-mapped. The Trail_03 texture itself carries the
     // longitudinal fade and transverse falloff (the "stretched teardrop"), so

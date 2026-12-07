@@ -32,6 +32,9 @@ final class SettingsStore: ObservableObject {
     /// apply it to the renderer / restart the render timer.
     var onChange: (() -> Void)?
 
+    /// Presented by the settings panel controller. Tests leave this nil.
+    var requestImportThemes: (() -> Void)?
+
     private var persistTimer: Timer?
 
     init() {
@@ -74,12 +77,45 @@ final class SettingsStore: ObservableObject {
     }
 
     /// Restore every persisted SETTING to its default. Launch-at-login is
-    /// system state and the click counter is statistics — neither is touched.
+    /// system state, the click counter is statistics, and imported SVG themes
+    /// are a user library — none of those are touched.
     func resetToDefaults() {
         let preservedCount = model.clickCount
+        let preservedThemes = model.themeAssets
         model = FXSettings()
         model.clickCount = preservedCount
+        model.themeAssets = preservedThemes
         changed()
+    }
+
+    func addThemeAssets(from urls: [URL]) {
+        let added = ThemeLibrary.importSVGs(from: urls)
+        guard !added.isEmpty else { return }
+        model.themeAssets.append(contentsOf: added)
+        changed()
+    }
+
+    func removeThemeAsset(id: String) {
+        guard let asset = model.themeAssets.first(where: { $0.id == id }) else { return }
+        ThemeLibrary.remove(asset)
+        model.themeAssets.removeAll { $0.id == id }
+        changed()
+    }
+
+    func themeBinding<T>(_ id: String, _ keyPath: WritableKeyPath<ThemeAsset, T>) -> Binding<T> {
+        Binding(
+            get: {
+                guard let asset = self.model.themeAssets.first(where: { $0.id == id }) else {
+                    return ThemeAsset(storedName: "", displayName: "")[keyPath: keyPath]
+                }
+                return asset[keyPath: keyPath]
+            },
+            set: { newValue in
+                guard let index = self.model.themeAssets.firstIndex(where: { $0.id == id }) else { return }
+                self.model.themeAssets[index][keyPath: keyPath] = newValue
+                self.changed()
+            }
+        )
     }
 
     private func changed() {

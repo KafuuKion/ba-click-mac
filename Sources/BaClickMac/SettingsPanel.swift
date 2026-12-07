@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Management panel (Apple native controls) opened from the menu bar icon.
 struct SettingsPanelView: View {
@@ -56,6 +57,31 @@ struct SettingsPanelView: View {
             slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
             slider(L10n.t("triangleScale"), value: store.binding(\.triangleScale), range: FXSettings.triangleScaleMin...FXSettings.triangleScaleMax)
             slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0)
+
+            Divider()
+
+            HStack {
+                Text(L10n.t("themeSection"))
+                Spacer()
+                Button(L10n.t("importSVG")) {
+                    store.requestImportThemes?()
+                }
+                .controlSize(.small)
+            }
+            if store.model.themeAssets.isEmpty {
+                Text(L10n.t("themeEmpty"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(store.model.themeAssets) { asset in
+                            themeRow(asset)
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+            }
 
             Divider()
 
@@ -169,6 +195,26 @@ struct SettingsPanelView: View {
         }
     }
 
+    private func themeRow(_ asset: ThemeAsset) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Toggle("", isOn: store.themeBinding(asset.id, \.enabled))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                Text(asset.displayName)
+                    .lineLimit(1)
+                Spacer()
+                Button(L10n.t("removeTheme")) {
+                    store.removeThemeAsset(id: asset.id)
+                }
+                .controlSize(.mini)
+            }
+            slider(L10n.t("themeProbability"), value: store.themeBinding(asset.id, \.probability), range: ThemeAsset.probabilityMin...ThemeAsset.probabilityMax)
+            slider(L10n.t("themeSize"), value: store.themeBinding(asset.id, \.sizePercent), range: ThemeAsset.sizePercentMin...ThemeAsset.sizePercentMax)
+        }
+    }
+
     private func slider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
         HStack {
             Text(title)
@@ -202,6 +248,9 @@ final class SettingsPanelController: NSObject {
         self.store = store
         self.updates = updateManager
         super.init()
+        store.requestImportThemes = { [weak self] in
+            self?.importThemeFiles()
+        }
 
         let hosting = NSHostingView(rootView: SettingsPanelView(store: store, updates: updateManager))
         let contentFitting = hosting.fittingSize
@@ -319,5 +368,27 @@ final class SettingsPanelController: NSObject {
 
     func close() {
         panel?.orderOut(nil)
+    }
+
+    /// File picker only. Does not call `NSApp.activate`, so global mouse
+    /// monitoring keeps running. The settings panel may become key.
+    private func importThemeFiles() {
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = false
+        open.allowsMultipleSelection = true
+        if let svg = UTType(filenameExtension: "svg") {
+            open.allowedContentTypes = [svg]
+        }
+        open.message = L10n.t("importSVG")
+        let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK else { return }
+            self?.store.addThemeAssets(from: open.urls)
+        }
+        if let panel {
+            open.beginSheetModal(for: panel, completionHandler: handler)
+        } else {
+            open.begin(completionHandler: handler)
+        }
     }
 }

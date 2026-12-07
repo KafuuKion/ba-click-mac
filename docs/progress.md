@@ -258,3 +258,12 @@
 - 改动：`bloom_add_fragment`返回alpha 0；additive管线alpha为`Zero/One`，不抬窗口alpha。无新pass、无屏幕录制。
 - 单元测试覆盖：旧src-over会压暗白色、新alpha 0不会、黑底上仍有光、shader源码含`float4(n * a, 0.0)`。
 - 未启动GUI。白底/深色底观感和帧率见本文件开头清单第7条。
+
+### 第6项：SVG主题替换三角粒子（2026-12-07）
+
+- 新设置`themeAssets`。文件复制到`~/Library/Application Support/BA Click/themes/<uuid>.svg`，不进git。
+- 抽样：只在`enabled && probability > 0`的项里按权重归一化；全部禁用或没有项时`themeId`为nil，绘制走原三角贴图。
+- 尺寸：`triangleScale * (sizePercent / 100)`。SVG保留原色，不乘BA粒子色，不解释SVG内部动画。
+- 设置面板：导入走`NSOpenPanel`（sheet，不`activate`应用）。可禁用和移除。测试不打开真实面板，用`ThemeLibrary.importSVGs(from:)`。
+- 「恢复默认设置」保留已导入主题，和点击统计一样当作用户库而不是调参。
+- 未启动GUI。导入、替换、概率、尺寸、回退三角的视觉确认见本文件开头清单第8条。

@@ -46,8 +46,8 @@
   - Snipaste 窗口识别：叠层常驻 layer 103，Snipaste 的检测器会跳过 layer >= 103 的窗口。已验证它能选中下方的 OpenCode 窗口。
 - 已知取舍：layer 103 高于菜单栏和 Dock，特效会显示在它们之上。临时升层经实测不可行，因为 Snipaste 会缓存 Snipper 打开时的窗口列表。用户已确认接受常驻103。
 - 第3、4项未实现，本轮不做；第4项已完成可行性调研，见 `docs/research.md` 第4节。
-- 2026-12-07追加第5至8项：默认决策见`docs/requirements.md` D9，实现顺序5→7→8→6。第5、7、8项已实现。第6项（SVG主题）待做。
-- 测试：`./test.sh` 488项通过，0失败；`./build.sh`通过。`./build-app.sh`本轮未再跑（不启动GUI）。
+- 2026-12-07追加第5至8项：默认决策见`docs/requirements.md` D9。第5、6、7、8项均已实现，视觉确认见`docs/progress.md`待本机操作清单。
+- 测试：`./test.sh` 556项通过，0失败；`./build.sh`通过。`./build-app.sh`本轮未再跑（不启动GUI）。
 - 用户已确认接受常驻103。
 - 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、色板改色、第5至8项视觉确认。
 - Snipaste`Interface/palette`编解码脚本已修好往返解码，默认不写本机配置。

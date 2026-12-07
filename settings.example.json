@@ -22,5 +22,6 @@
   "clickDiskOpacity": 1.0,
   "triangleScale": 1.0,
   "triangleOpacity": 1.0,
+  "themeAssets": [],
   "refreshRate": 60
 }

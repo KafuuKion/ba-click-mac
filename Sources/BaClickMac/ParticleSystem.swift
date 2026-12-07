@@ -24,6 +24,8 @@ struct ShardParticle {
     var lifetimeMs: Double
     var size: Float
     var textureFrame: Int
+    /// Imported SVG id when a theme particle was picked; nil uses the triangle.
+    var themeId: String?
 }
 
 struct TrailPoint {
@@ -43,6 +45,8 @@ final class ParticleSystem {
     private var scale: Float = 1
     var ringScale: Float = 1
     var shardScale: Float = 1
+    var themeAssets: [ThemeAsset] = []
+    var themePickRoll: () -> Float = { Float.random(in: 0..<1) }
     private var lastTime: Double = 0
     private var lastTrailPoint: SIMD2<Float> = .zero
     private var lastPointerPosition: SIMD2<Float>?
@@ -175,7 +179,8 @@ final class ParticleSystem {
                     ageMs: 0,
                     lifetimeMs: Double(Float.random(in: lifetimeRange)),
                     size: Float.random(in: sizeRange) * scale * shardScale,
-                    textureFrame: Int.random(in: 0...1)
+                    textureFrame: Int.random(in: 0...1),
+                    themeId: ThemeSampler.pickId(assets: themeAssets, roll: themePickRoll())
                 )
             )
         }
@@ -216,7 +221,8 @@ final class ParticleSystem {
                 ageMs: 0,
                 lifetimeMs: Double(lifetime),
                 size: Float.random(in: BAEffect.shards.sizeMin...BAEffect.shards.sizeMax) * scale * shardScale,
-                textureFrame: Int.random(in: 0...1)
+                textureFrame: Int.random(in: 0...1),
+                themeId: ThemeSampler.pickId(assets: themeAssets, roll: themePickRoll())
             )
         )
     }
