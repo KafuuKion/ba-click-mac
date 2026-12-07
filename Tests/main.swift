@@ -236,6 +236,13 @@ func testVersionCompare() {
     expect(UpdateManager.normalizeVersion("0.2.2-beta1") == [0, 2, 2], "normalize: core keeps suffix-segment")
 }
 
+func testAppInfoVersion() {
+    expect(AppInfo.fallbackVersion == "1.2.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 2, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.1.1") == 1, "1.2.0 is after 1.1.1")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.2.0 is after upstream 1.0.0")
+}
+
 // MARK: - L10n Japanese + language override
 
 func testL10nJapanese() {
@@ -847,6 +854,7 @@ testL10nJapanese()
 testSettingsStore()
 testSettingsResetToDefaults()
 testVersionCompare()
+testAppInfoVersion()
 testProxyURLs()
 testDrawPacer()
 testScreenGeometryRouting()

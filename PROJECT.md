@@ -51,3 +51,4 @@
 - 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、第5至8项视觉确认。
 - Snipaste热键守护和调色板不属于本fork，只留在本机`snipaste/`（gitignore）。已用filter从历史删除`snipaste/`并force push到origin/main。BA Click对Snipaste检测器/layer 103的调研和实现仍保留。
 - 第1、2项及后续文档已推送到fork的`origin/main`。不向`upstream`推送，是否发PR另行决定。
+- 版本规则（2026-12-07）：一组新功能加`.1`，bug修复和版本内迭代加`.0.1`。已回溯为`1.1.0`（第1、2项）、`1.1.1`（截图修复迭代）、当前`1.2.0`（第5至8项）。写入点是`build.sh`的`VERSION`与`AppInfo.fallbackVersion`。

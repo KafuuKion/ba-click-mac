@@ -4,10 +4,16 @@ import Foundation
 /// checker and the "open repo" button. Keep `fallbackVersion` in sync with
 /// `VERSION` in build.sh — it is only used when running the raw command-line
 /// binary (no Info.plist); bundled builds read CFBundleShortVersionString.
+///
+/// Versioning (docs/requirements.md §6): a feature group bumps y in x.y.z
+/// (`+0.1`); a bug fix or in-version iteration bumps z (`+0.0.1`).
 enum AppInfo {
     static let repoURL = URL(string: "https://github.com/HarryHello/ba-click-mac")!
     static let releasesURL = URL(string: "https://github.com/HarryHello/ba-click-mac/releases")!
     static let latestReleaseAPI = URL(string: "https://api.github.com/repos/HarryHello/ba-click-mac/releases/latest")!
+
+    /// Keep in sync with `VERSION` in build.sh.
+    static let fallbackVersion = "1.2.0"
 
     /// Current running version. Bundled builds carry it in the Info.plist
     /// (written by build.sh); the raw binary falls back to the source default.
@@ -16,7 +22,7 @@ enum AppInfo {
            !v.isEmpty {
             return v
         }
-        return "1.0.0" // keep in sync with build.sh VERSION
+        return fallbackVersion
     }
 
     /// The DMG asset name suffix for the running architecture.

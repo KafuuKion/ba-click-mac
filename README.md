@@ -258,6 +258,20 @@ Every runtime setting touches the same places — keep them in sync:
 6. **Tests**: `Tests/main.swift` — assert the new default + (if relevant) the
    persist round-trip.
 
+## Versioning / 版本号
+
+This fork uses three-part versions `x.y.z`. Keep `build.sh` `VERSION` and `AppInfo.fallbackVersion` in sync.
+
+本fork使用`x.y.z`三段版本。`build.sh`的`VERSION`与`AppInfo.fallbackVersion`必须相同。
+
+- A **feature group** (one batch of new features) increments y: `1.1.0` → `1.2.0`.
+- A **bug fix** or in-version iteration increments z: `1.2.0` → `1.2.1`.
+- Docs-only or repo-hygiene changes do not bump the version.
+
+- **一组新功能**把中间一段加1：`1.1.0`→`1.2.0`。
+- **bug修复**或版本内迭代把最后一段加1：`1.2.0`→`1.2.1`。
+- 纯文档或仓库清理不加版本号。
+
 ## How it works / 工作原理
 
 - **Persistent per-screen `NSPanel`s** — each attached display gets a borderless, non-activating overlay panel with `level = 103` (above Snipaste's skip threshold; also above the menu bar and Dock), `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`, and `ignoresMouseEvents = true`. Per-screen panels avoid macOS/Spaces edge cases where one giant transparent window does not render on every display.
