@@ -44,12 +44,12 @@
   - 隐藏期间不接收点击，恢复后不会集中回放。
   - Snipaste 窗口识别：叠层常驻 layer 103，Snipaste 的检测器会跳过 layer >= 103 的窗口。已验证它能选中下方的 OpenCode 窗口。
 - 已知取舍：layer 103 高于菜单栏和 Dock，特效会显示在它们之上。临时升层经实测不可行，因为 Snipaste 会缓存 Snipper 打开时的窗口列表。用户已确认接受常驻103。
-- 第3项配色已在`1.3.0`做完，`1.4.0`补了系统颜色选择器和hex输入。第4项拖尾长度仍待办。第4项超高采样率不实现，调研见`docs/research.md`第4节。
+- 第3项配色已在`1.3.0`做完，`1.4.0`补了系统颜色选择器和hex输入，`1.5.0`把尾迹/外发光/点击各部分拆开。第4项拖尾长度仍待办。第4项超高采样率不实现，调研见`docs/research.md`第4节。
 - 2026-12-07追加第5至8项已实现。验收：第3、4、5项下限和第7项大小、Snipaste区域截图通过；系统窗口截图和白底可见性失败，已在`1.3.0`修；`1.4.0`再把粒子改回原版渲染，并调整尾迹青蓝色。
-- 测试：`./test.sh` 743项通过。当前版本`1.4.0`。
+- 测试：`./test.sh` 858项通过。当前版本`1.5.0`。
 - 用户已确认接受常驻103。强制置顶因此删掉：layer 103已经高于Dock和菜单栏。
 - 待再测事项见`docs/progress.md`开头清单。
 - Snipaste热键守护和调色板不属于本fork，只留在本机`snipaste/`（gitignore）。已用filter从历史删除`snipaste/`并force push到origin/main。BA Click对Snipaste检测器/layer 103的调研和实现仍保留。
 - 第1、2项及后续文档已推送到fork的`origin/main`。不向`upstream`推送，是否发PR另行决定。
-- 版本规则（2026-12-07）：一组新功能加`.1`，bug修复和版本内迭代加`.0.1`。当前`1.4.0`。写入点是`build.sh`的`VERSION`与`AppInfo.fallbackVersion`。
+- 版本规则（2026-12-07）：一组新功能加`.1`，bug修复和版本内迭代加`.0.1`。当前`1.5.0`。写入点是`build.sh`的`VERSION`与`AppInfo.fallbackVersion`。
 - 应用内检查更新和GitHub仓库按钮指向`KafuuKion/ba-click-mac`。

@@ -54,6 +54,9 @@ final class ParticleSystem {
     var particleColorHex: String = ColorHex.defaultParticle
     var particlePalette: [String] = []
     var particleTintRoll: () -> Float = { Float.random(in: 0..<1) }
+    var diskLifetimeMs: Double = Double(BAEffect.disk.lifetimeMs)
+    var ringLifetimeMs: Double = Double(BAEffect.rings.lifetimeMs)
+    var clickShardLifetimeMs: Double = 650
     private var lastTime: Double = 0
     private var lastTrailPoint: SIMD2<Float> = .zero
     private var lastPointerPosition: SIMD2<Float>?
@@ -125,7 +128,7 @@ final class ParticleSystem {
             updateShards(deltaMs: step)
         }
 
-        bursts.removeAll { $0.ageMs >= Double(BAEffect.rings.lifetimeMs) }
+        bursts.removeAll { $0.ageMs >= max(diskLifetimeMs, ringLifetimeMs) }
         shards.removeAll { $0.ageMs >= $0.lifetimeMs }
         trail.removeAll { now - $0.time >= BAEffect.trail.lifetimeSec }
 
@@ -172,7 +175,7 @@ final class ParticleSystem {
 
         let speedRange = BAEffect.shards.clickSpeedMin...BAEffect.shards.clickSpeedMax
         let sizeRange = BAEffect.shards.sizeMin...BAEffect.shards.sizeMax
-        let lifetimeRange = BAEffect.shards.clickLifetimeMinMs...BAEffect.shards.clickLifetimeMaxMs
+        let lifetimeRange = clickShardLifetimeRange()
 
         for _ in 0..<BAEffect.shards.clickCount {
             let angle = Float.random(in: 0..<(2 * .pi))
@@ -234,6 +237,14 @@ final class ParticleSystem {
                 tint: nextShardTint()
             )
         )
+    }
+
+    /// Original click shards last 600...700 ms. Keep an 8% spread around the
+    /// user duration so they do not all vanish on the same frame.
+    private func clickShardLifetimeRange() -> ClosedRange<Float> {
+        let center = Float(clickShardLifetimeMs)
+        let spread = max(center * 0.077, 8)
+        return (center - spread)...(center + spread)
     }
 
     private func nextShardTint() -> SIMD3<Float>? {

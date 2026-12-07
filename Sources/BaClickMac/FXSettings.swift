@@ -49,11 +49,32 @@ struct FXSettings: Codable {
     static let defaultThemeAssets: [ThemeAsset] = []
     static let defaultRefreshRate: Int = 60
     static let defaultShardFlickerEnabled: Bool = true
+    static let defaultShardFlickerDuration: Float = EffectColoring.defaultFlickerDuration
+    static let defaultShardFlickerFrequency: Float = EffectColoring.defaultFlickerFrequency
     static let defaultTrailColorMode: String = TrailColorMode.original.rawValue
     static let defaultTrailColor: String = ColorHex.defaultTrail
     static let defaultTrailColorEnd: String = ColorHex.defaultTrailEnd
+    static let defaultGlowColorMode: String = TrailColorMode.original.rawValue
+    static let defaultGlowColor: String = ColorHex.defaultGlow
+    static let defaultGlowColorEnd: String = ColorHex.defaultGlowEnd
+    static let defaultDiskColorMode: String = TrailColorMode.original.rawValue
+    static let defaultDiskColor: String = ColorHex.defaultDisk
+    static let defaultDiskColorEnd: String = ColorHex.defaultDiskEnd
+    static let defaultRingColorMode: String = TrailColorMode.original.rawValue
+    static let defaultRingColor: String = ColorHex.defaultRing
+    static let defaultRingColorEnd: String = ColorHex.defaultRingEnd
+    static let defaultDiskLifetimeMs: Float = BAEffect.disk.lifetimeMs
+    static let defaultRingLifetimeMs: Float = BAEffect.rings.lifetimeMs
+    static let defaultClickShardLifetimeMs: Float = 650
+    static let diskLifetimeMin: Float = 50
+    static let diskLifetimeMax: Float = 1000
+    static let ringLifetimeMin: Float = 100
+    static let ringLifetimeMax: Float = 2000
+    static let clickShardLifetimeMin: Float = 100
+    static let clickShardLifetimeMax: Float = 2000
     static let defaultParticleColorMode: String = ParticleColorMode.original.rawValue
     static let defaultParticleColor: String = ColorHex.defaultParticle
+    static let defaultParticleColorEnd: String = ColorHex.defaultParticleEnd
     static let defaultParticlePalette: [String] = []
 
     var diskScale: Float
@@ -93,11 +114,28 @@ struct FXSettings: Codable {
     var refreshRate: Int
     /// When false, shards fade smoothly instead of the original alpha flicker.
     var shardFlickerEnabled: Bool
+    /// Fraction of particle lifetime occupied by sparkle. Original is ~0.565.
+    var shardFlickerDuration: Float
+    /// Sparkle dips per lifetime window. Original is 3.
+    var shardFlickerFrequency: Float
     var trailColorMode: String
     var trailColor: String
     var trailColorEnd: String
+    var glowColorMode: String
+    var glowColor: String
+    var glowColorEnd: String
+    var diskColorMode: String
+    var diskColor: String
+    var diskColorEnd: String
+    var ringColorMode: String
+    var ringColor: String
+    var ringColorEnd: String
+    var diskLifetimeMs: Float
+    var ringLifetimeMs: Float
+    var clickShardLifetimeMs: Float
     var particleColorMode: String
     var particleColor: String
+    var particleColorEnd: String
     var particlePalette: [String]
 
     init() {
@@ -131,11 +169,26 @@ struct FXSettings: Codable {
         themeAssets = Self.defaultThemeAssets
         refreshRate = Self.defaultRefreshRate
         shardFlickerEnabled = Self.defaultShardFlickerEnabled
+        shardFlickerDuration = Self.defaultShardFlickerDuration
+        shardFlickerFrequency = Self.defaultShardFlickerFrequency
         trailColorMode = Self.defaultTrailColorMode
         trailColor = Self.defaultTrailColor
         trailColorEnd = Self.defaultTrailColorEnd
+        glowColorMode = Self.defaultGlowColorMode
+        glowColor = Self.defaultGlowColor
+        glowColorEnd = Self.defaultGlowColorEnd
+        diskColorMode = Self.defaultDiskColorMode
+        diskColor = Self.defaultDiskColor
+        diskColorEnd = Self.defaultDiskColorEnd
+        ringColorMode = Self.defaultRingColorMode
+        ringColor = Self.defaultRingColor
+        ringColorEnd = Self.defaultRingColorEnd
+        diskLifetimeMs = Self.defaultDiskLifetimeMs
+        ringLifetimeMs = Self.defaultRingLifetimeMs
+        clickShardLifetimeMs = Self.defaultClickShardLifetimeMs
         particleColorMode = Self.defaultParticleColorMode
         particleColor = Self.defaultParticleColor
+        particleColorEnd = Self.defaultParticleColorEnd
         particlePalette = Self.defaultParticlePalette
     }
 
@@ -175,11 +228,26 @@ struct FXSettings: Codable {
         themeAssets = try c.decodeIfPresent([ThemeAsset].self, forKey: .themeAssets) ?? Self.defaultThemeAssets
         refreshRate = try c.decodeIfPresent(Int.self, forKey: .refreshRate) ?? Self.defaultRefreshRate
         shardFlickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .shardFlickerEnabled) ?? Self.defaultShardFlickerEnabled
+        shardFlickerDuration = try c.decodeIfPresent(Float.self, forKey: .shardFlickerDuration) ?? Self.defaultShardFlickerDuration
+        shardFlickerFrequency = try c.decodeIfPresent(Float.self, forKey: .shardFlickerFrequency) ?? Self.defaultShardFlickerFrequency
         trailColorMode = try c.decodeIfPresent(String.self, forKey: .trailColorMode) ?? Self.defaultTrailColorMode
         trailColor = try c.decodeIfPresent(String.self, forKey: .trailColor) ?? Self.defaultTrailColor
         trailColorEnd = try c.decodeIfPresent(String.self, forKey: .trailColorEnd) ?? Self.defaultTrailColorEnd
+        glowColorMode = try c.decodeIfPresent(String.self, forKey: .glowColorMode) ?? Self.defaultGlowColorMode
+        glowColor = try c.decodeIfPresent(String.self, forKey: .glowColor) ?? Self.defaultGlowColor
+        glowColorEnd = try c.decodeIfPresent(String.self, forKey: .glowColorEnd) ?? Self.defaultGlowColorEnd
+        diskColorMode = try c.decodeIfPresent(String.self, forKey: .diskColorMode) ?? Self.defaultDiskColorMode
+        diskColor = try c.decodeIfPresent(String.self, forKey: .diskColor) ?? Self.defaultDiskColor
+        diskColorEnd = try c.decodeIfPresent(String.self, forKey: .diskColorEnd) ?? Self.defaultDiskColorEnd
+        ringColorMode = try c.decodeIfPresent(String.self, forKey: .ringColorMode) ?? Self.defaultRingColorMode
+        ringColor = try c.decodeIfPresent(String.self, forKey: .ringColor) ?? Self.defaultRingColor
+        ringColorEnd = try c.decodeIfPresent(String.self, forKey: .ringColorEnd) ?? Self.defaultRingColorEnd
+        diskLifetimeMs = try c.decodeIfPresent(Float.self, forKey: .diskLifetimeMs) ?? Self.defaultDiskLifetimeMs
+        ringLifetimeMs = try c.decodeIfPresent(Float.self, forKey: .ringLifetimeMs) ?? Self.defaultRingLifetimeMs
+        clickShardLifetimeMs = try c.decodeIfPresent(Float.self, forKey: .clickShardLifetimeMs) ?? Self.defaultClickShardLifetimeMs
         particleColorMode = try c.decodeIfPresent(String.self, forKey: .particleColorMode) ?? Self.defaultParticleColorMode
         particleColor = try c.decodeIfPresent(String.self, forKey: .particleColor) ?? Self.defaultParticleColor
+        particleColorEnd = try c.decodeIfPresent(String.self, forKey: .particleColorEnd) ?? Self.defaultParticleColorEnd
         particlePalette = try c.decodeIfPresent([String].self, forKey: .particlePalette) ?? Self.defaultParticlePalette
     }
 
@@ -194,8 +262,13 @@ struct FXSettings: Codable {
         case language, clickCountEnabled, clickCount, disabledApps
         case rightClickEnabled, middleClickEnabled
         case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
-        case shardFlickerEnabled, trailColorMode, trailColor, trailColorEnd
-        case particleColorMode, particleColor, particlePalette
+        case shardFlickerEnabled, shardFlickerDuration, shardFlickerFrequency
+        case trailColorMode, trailColor, trailColorEnd
+        case glowColorMode, glowColor, glowColorEnd
+        case diskColorMode, diskColor, diskColorEnd
+        case ringColorMode, ringColor, ringColorEnd
+        case diskLifetimeMs, ringLifetimeMs, clickShardLifetimeMs
+        case particleColorMode, particleColor, particleColorEnd, particlePalette
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

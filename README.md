@@ -223,11 +223,22 @@ The app reads `settings.json` from the **current working directory**, the **exec
 | `triangleScale` | `1.0` | Global particle size (`0...4`); independent of click size; 100% baseline for SVG themes / 全局粒子大小（`0...4`），与点击效果大小独立，也是SVG主题尺寸百分比的100%基准 |
 | `triangleOpacity` | `1.0` | Particle opacity (higher = more opaque) / 粒子不透明度（越高越实） |
 | `shardFlickerEnabled` | `true` | Original shard alpha flicker; off = smooth fade / 粒子闪烁；关闭后只淡入淡出 |
+| `shardFlickerDuration` | `0.565` | Sparkle window as a fraction of particle life / 闪烁占粒子寿命的比例 |
+| `shardFlickerFrequency` | `3` | Sparkle dips per lifetime window / 一次寿命里闪多少次 |
 | `trailColorMode` | `original` | `original` / `solid` / `gradient` / 尾迹颜色：默认、单色、渐变 |
 | `trailColor` | `#00A0FF` | Trail head/solid color / 尾迹（头或单色）颜色 |
 | `trailColorEnd` | `#003282` | Trail tail color when gradient / 尾迹末端颜色（渐变时） |
-| `particleColorMode` | `original` | `original` / `single` / `palette` / `randomHue` / 粒子颜色：默认、单色、颜色集、随机色相 |
-| `particleColor` | `#5FC5FF` | Particle solid color / 粒子单色 |
+| `glowColorMode` | `original` | Glow overlay tint, independent of the trail ribbon / 外发光颜色，和尾迹条带分开 |
+| `glowColor` | `#99E6FF` | Glow inner/solid color / 外发光内圈或单色 |
+| `glowColorEnd` | `#4DA6FF` | Glow outer color when gradient / 外发光外圈（渐变时） |
+| `diskColorMode` | `original` | Click disk color / 点击圆盘颜色 |
+| `diskLifetimeMs` | `200` | Click disk duration in ms / 圆盘持续时间（毫秒） |
+| `ringColorMode` | `original` | Click ring color / 点击弧光颜色 |
+| `ringLifetimeMs` | `600` | Click ring duration in ms / 弧光持续时间（毫秒） |
+| `clickShardLifetimeMs` | `650` | Click particle duration in ms / 点击粒子持续时间（毫秒） |
+| `particleColorMode` | `original` | `original` / `single` / `gradient` / `palette` / `randomHue` / 粒子颜色：默认、单色、渐变、颜色集、随机色相 |
+| `particleColor` | `#5FC5FF` | Particle solid or gradient start / 粒子单色或渐变起点 |
+| `particleColorEnd` | `#3D64FF` | Particle gradient end / 粒子渐变终点 |
 | `particlePalette` | `[]` | Hex colors for palette mode / 颜色集 |
 | `themeAssets` | `[]` | Imported SVGs that replace default particles. Each item has enable, probability 0–100, size 0–1000 (% of `triangleScale`), rotation degrees. Files live in `~/Library/Application Support/BA Click/themes/`, not in git. / 导入的SVG替换默认粒子。每项可启用、概率0至100、尺寸0至1000（相对`triangleScale`）、旋转角度。文件在`~/Library/Application Support/BA Click/themes/`，不进git。 |
 | `refreshRate` | `60` | Render refresh rate (30/60/120/240) / 渲染刷新率 |

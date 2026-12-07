@@ -7,7 +7,14 @@ enum ColorHex {
     static let white = "#FFFFFF"
     static let defaultTrail = "#00A0FF"
     static let defaultTrailEnd = "#003282"
+    static let defaultGlow = "#99E6FF"
+    static let defaultGlowEnd = "#4DA6FF"
+    static let defaultDisk = "#FFFFFF"
+    static let defaultDiskEnd = "#3D64FF"
+    static let defaultRing = "#FFFFFF"
+    static let defaultRingEnd = "#4CA7FF"
     static let defaultParticle = "#5FC5FF"
+    static let defaultParticleEnd = "#3D64FF"
 
     /// `#RGB` / `#RRGGBB` / `RGB` / `RRGGBB`, case-insensitive. Returns `#RRGGBB`.
     static func normalize(_ hex: String) -> String? {
@@ -67,6 +74,7 @@ enum TrailColorMode: String, CaseIterable {
 enum ParticleColorMode: String, CaseIterable {
     case original
     case single
+    case gradient
     case palette
     case randomHue
 }
@@ -82,6 +90,8 @@ enum EffectColoring {
         switch ParticleColorMode(rawValue: mode) {
         case .single:
             return ColorHex.bytes255(colorHex)
+        case .gradient:
+            return nil
         case .palette:
             let active = palette.filter { !$0.isEmpty }
             guard !active.isEmpty else { return nil }
@@ -95,7 +105,7 @@ enum EffectColoring {
         }
     }
 
-    /// `t` is 0 at the trail head and 1 at the tail.
+    /// `t` is 0 at the trail head / part birth and 1 at the tail / part end.
     static func trailColor(
         mode: String,
         headHex: String,
@@ -103,16 +113,42 @@ enum EffectColoring {
         original: SIMD3<Float>,
         t: Float
     ) -> SIMD3<Float> {
+        partColor(mode: mode, startHex: headHex, endHex: tailHex, original: original, t: t)
+    }
+
+    static func partColor(
+        mode: String,
+        startHex: String,
+        endHex: String,
+        original: SIMD3<Float>,
+        t: Float
+    ) -> SIMD3<Float> {
         switch TrailColorMode(rawValue: mode) {
         case .solid:
-            return ColorHex.bytes255(headHex)
+            return ColorHex.bytes255(startHex)
         case .gradient:
-            let a = ColorHex.bytes255(headHex)
-            let b = ColorHex.bytes255(tailHex)
+            let a = ColorHex.bytes255(startHex)
+            let b = ColorHex.bytes255(endHex)
             let u = min(max(t, 0), 1)
             return a + (b - a) * u
         case .original, .none:
             return original
+        }
+    }
+
+    /// Original MXFinalBloom cyan, in 0...1.
+    static let originalBloomInner = SIMD3<Float>(0.6, 0.9, 1.0)
+    static let bloomMix: Float = 0.45
+
+    static func bloomTints(mode: String, startHex: String, endHex: String) -> (inner: SIMD3<Float>, outer: SIMD3<Float>) {
+        switch TrailColorMode(rawValue: mode) {
+        case .solid:
+            let c = ColorHex.parse(startHex)
+            return (c, c)
+        case .gradient:
+            return (ColorHex.parse(startHex), ColorHex.parse(endHex))
+        case .original, .none:
+            return (originalBloomInner, originalBloomInner)
         }
     }
 
@@ -140,7 +176,43 @@ enum EffectColoring {
         [1, 0]
     ]
 
+    /// Original sparkle occupies about 0.288...0.853 of a particle's life.
+    static let defaultFlickerDuration: Float = 0.565
+    /// Original sparkle dips to 0 three times in that window.
+    static let defaultFlickerFrequency: Float = 3
+    static let flickerIntro: Float = 0.288
+    static let flickerDurationMin: Float = 0.1
+    static let flickerDurationMax: Float = 1.0
+    static let flickerFrequencyMin: Float = 1
+    static let flickerFrequencyMax: Float = 12
+
     static func shardAlpha(progress: Float, flicker: Bool) -> Float {
-        BAEval.number(flicker ? BAEffect.shards.alphaKeys : shardAlphaSteady, progress)
+        shardAlpha(
+            progress: progress,
+            flicker: flicker,
+            duration: defaultFlickerDuration,
+            frequency: defaultFlickerFrequency
+        )
+    }
+
+    static func shardAlpha(
+        progress: Float,
+        flicker: Bool,
+        duration: Float,
+        frequency: Float
+    ) -> Float {
+        if !flicker {
+            return BAEval.number(shardAlphaSteady, progress)
+        }
+        let dur = min(max(duration, flickerDurationMin), flickerDurationMax)
+        let start = min(flickerIntro, max(0, 1 - dur))
+        let end = min(1, start + dur)
+        if progress < start || progress >= end {
+            return 1
+        }
+        let span = max(end - start, 0.0001)
+        let local = (progress - start) / span
+        let cycles = min(max(frequency, flickerFrequencyMin), flickerFrequencyMax)
+        return 0.5 + 0.5 * cos(local * cycles * 2 * Float.pi)
     }
 }

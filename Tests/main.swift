@@ -59,6 +59,10 @@ func testParticleSystem() {
     expect(ps.bursts[0].ageMs == 0, "burst starts at age 0")
     expect(ps.shards.count == BAEffect.shards.clickCount, "click spawns shards")
     expect(ps.hasActiveParticles(), "system active after click")
+    expect(
+        ps.shards.allSatisfy { $0.lifetimeMs >= 590 && $0.lifetimeMs <= 710 },
+        "default click shard lifetime stays near 650ms"
+    )
 
     ps.update(now: 1000.016)
     let age = ps.bursts[0].ageMs
@@ -70,6 +74,22 @@ func testParticleSystem() {
         ps.update(now: 1000.0 + Double(i) * 0.016)
     }
     expect(ps.bursts.isEmpty, "bursts removed after rings lifetime")
+
+    let psLife = ParticleSystem()
+    psLife.setViewportHeight(1080)
+    psLife.diskLifetimeMs = 80
+    psLife.ringLifetimeMs = 80
+    psLife.clickShardLifetimeMs = 200
+    psLife.addClick(at: SIMD2(8, 8))
+    psLife.update(now: 3000)
+    expect(
+        psLife.shards.allSatisfy { $0.lifetimeMs >= 170 && $0.lifetimeMs <= 230 },
+        "click shard lifetime follows the setting"
+    )
+    for i in 1...8 {
+        psLife.update(now: 3000.0 + Double(i) * 0.016)
+    }
+    expect(psLife.bursts.isEmpty, "custom disk/ring lifetime expires the burst")
 
     // Trail min-distance dedup (deterministic; no clock dependency).
     let ps2 = ParticleSystem()
@@ -242,10 +262,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.4.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 4, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.3.0") == 1, "1.4.0 is after 1.3.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.4.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.5.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 5, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.4.0") == 1, "1.5.0 is after 1.4.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.5.0 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -770,6 +790,19 @@ func testFXSettings() {
     let roundtrip5 = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded5))
     expect(roundtrip5.trailColorEnd == "#00FF00", "trail colors round-trip")
 
+    let fragmentParts = Data("{\"glowColorMode\":\"gradient\",\"glowColor\":\"#112233\",\"diskLifetimeMs\":120,\"ringLifetimeMs\":900,\"clickShardLifetimeMs\":400,\"shardFlickerDuration\":0.4,\"shardFlickerFrequency\":8,\"particleColorMode\":\"gradient\",\"particleColorEnd\":\"#ABCDEF\",\"diskColorMode\":\"solid\",\"diskColor\":\"#FF0000\"}".utf8)
+    let decodedParts = try! JSONDecoder().decode(FXSettings.self, from: fragmentParts)
+    expect(decodedParts.glowColorMode == "gradient", "glowColorMode decodes")
+    expect(approx(decodedParts.diskLifetimeMs, 120), "diskLifetimeMs decodes")
+    expect(approx(decodedParts.ringLifetimeMs, 900), "ringLifetimeMs decodes")
+    expect(approx(decodedParts.clickShardLifetimeMs, 400), "clickShardLifetimeMs decodes")
+    expect(approx(decodedParts.shardFlickerFrequency, 8), "shardFlickerFrequency decodes")
+    expect(decodedParts.particleColorMode == "gradient", "particle gradient mode decodes")
+    expect(decodedParts.diskColor == "#FF0000", "diskColor decodes")
+    let roundtripParts = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decodedParts))
+    expect(roundtripParts.glowColor == "#112233", "glow colors round-trip")
+    expect(roundtripParts.particleColorEnd == "#ABCDEF", "particleColorEnd round-trips")
+
     let fragmentApps = Data(#"{"disabledApps":[{"bundleIdentifier":"com.apple.Safari","displayName":"Safari","path":"/Applications/Safari.app"}]}"#.utf8)
     let decodedApps = try! JSONDecoder().decode(FXSettings.self, from: fragmentApps)
     expect(decodedApps.disabledApps.count == 1, "disabledApps decodes")
@@ -895,8 +928,14 @@ func testBloomCompositeVisibleOnWhite() {
     expect(onBlack.z > onBlack.x, "halo on black stays cyan, not navy")
 
     expect(ShaderSource.source.contains("float4(n * a, a)"), "bloom_add_fragment uses src-over alpha")
-    expect(ShaderSource.source.contains("float3(0.6, 0.9, 1.0)"), "bloom mix uses original cyan")
+    expect(ShaderSource.source.contains("mix(n, tint, 0.45)"), "bloom mix amount stays 0.45")
+    expect(ShaderSource.source.contains("bloomInner"), "bloom inner tint is a shader uniform")
     expect(!ShaderSource.source.contains("desktopVisibleTint"), "window fragments keep original rendering")
+
+    let redInner = SIMD3<Float>(1, 0.1, 0.1)
+    let redHalo = BloomComposite.haloOverlay(normalizedEnergy: n, coverage: coverage, inner: redInner, outer: redInner)
+    let redOnBlack = BloomComposite.over(desktop: black, overlay: redHalo)
+    expect(redOnBlack.x > redOnBlack.z, "custom glow tint reaches the overlay")
 }
 
 func testEffectColoring() {
@@ -923,6 +962,27 @@ func testEffectColoring() {
 
     expect(EffectColoring.shardAlpha(progress: 0.4, flicker: true) < 0.5, "original flicker dips")
     expect(EffectColoring.shardAlpha(progress: 0.4, flicker: false) > 0.5, "steady fade stays opaque at mid-life")
+    expect(
+        EffectColoring.shardAlpha(progress: 0.4, flicker: true, duration: 0.565, frequency: 1) > 0.5,
+        "frequency 1 has not dipped yet at progress 0.4"
+    )
+    expect(
+        EffectColoring.shardAlpha(progress: 0.15, flicker: true, duration: 0.2, frequency: 3) == 1,
+        "short sparkle window still holds the intro"
+    )
+
+    let diskSolid = EffectColoring.partColor(
+        mode: "solid",
+        startHex: "#FF0000",
+        endHex: "#0000FF",
+        original: SIMD3(255, 255, 255),
+        t: 0.5
+    )
+    expect(approx(diskSolid.x, 255) && approx(diskSolid.z, 0), "solid part color uses start")
+    let glow = EffectColoring.bloomTints(mode: "original", startHex: "#FF0000", endHex: "#00FF00")
+    expect(approx(glow.inner.x, 0.6) && approx(glow.inner.z, 1), "original glow tint is cyan")
+    let glowSolid = EffectColoring.bloomTints(mode: "solid", startHex: "#FF0000", endHex: "#00FF00")
+    expect(approx(glowSolid.inner.x, 1) && approx(glowSolid.outer.x, 1), "solid glow uses start for inner and outer")
 }
 
 func testDisabledApps() {

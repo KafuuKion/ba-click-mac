@@ -300,7 +300,9 @@ enum ShaderSource {
         sampler samp [[sampler(0)]],
         constant float2 &bloomTexel [[buffer(0)]],
         constant float2 &sampleScaleAndIntensity [[buffer(1)]],
-        constant float &falloff [[buffer(2)]]
+        constant float &falloff [[buffer(2)]],
+        constant float4 &bloomInner [[buffer(3)]],
+        constant float4 &bloomOuter [[buffer(4)]]
     ) {
         float2 uv = float2(in.uv.x, 1.0 - in.uv.y);
         float2 offset = bloomTexel * sampleScaleAndIntensity.x * 0.5;
@@ -319,11 +321,11 @@ enum ShaderSource {
         // so the overall glow is visible, stays smooth toward a bright but
         // narrow core (no flat filled blob), ~1/r^2-like.
         float a = clamp(lum / (lum + max(falloff, 0.05)), 0.0, 1.0);
-        // Keep the original MXFinalBloom cyan mix. Premultiplied src-over so
-        // the halo stays visible on a light desktop without a muddy navy sheet.
+        // Premultiplied src-over. Inner/outer tints come from settings so the
+        // trail core color and the glow color can be chosen separately.
         float3 n = e / lum;
-        float3 lightCyan = float3(0.6, 0.9, 1.0);
-        n = mix(n, lightCyan, 0.45);
+        float3 tint = mix(bloomOuter.rgb, bloomInner.rgb, a);
+        n = mix(n, tint, 0.45);
         return float4(n * a, a);
     }
     """
@@ -332,11 +334,16 @@ enum ShaderSource {
 /// CPU-side copy of the bloom overlay pixel so tests can check compositing
 /// without starting the GUI. The Metal `bloom_add_fragment` must stay in sync.
 enum BloomComposite {
-    static func haloOverlay(normalizedEnergy n: SIMD3<Float>, coverage a: Float) -> SIMD4<Float> {
-        let lightCyan = SIMD3<Float>(0.6, 0.9, 1.0)
-        let tint = n + (lightCyan - n) * 0.45
-        let alpha = max(a, 0)
-        return SIMD4(tint.x * alpha, tint.y * alpha, tint.z * alpha, alpha)
+    static func haloOverlay(
+        normalizedEnergy n: SIMD3<Float>,
+        coverage a: Float,
+        inner: SIMD3<Float> = EffectColoring.originalBloomInner,
+        outer: SIMD3<Float> = EffectColoring.originalBloomInner
+    ) -> SIMD4<Float> {
+        let coverage = min(max(a, 0), 1)
+        let tint = outer + (inner - outer) * coverage
+        let mixed = n + (tint - n) * EffectColoring.bloomMix
+        return SIMD4(mixed.x * coverage, mixed.y * coverage, mixed.z * coverage, coverage)
     }
 
     /// Opaque desktop under a premultiplied overlay sample (WindowServer src-over).

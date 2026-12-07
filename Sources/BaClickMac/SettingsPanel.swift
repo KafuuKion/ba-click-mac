@@ -60,33 +60,99 @@ struct SettingsPanelView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .help(L10n.t("shardFlickerHelp"))
+            if store.model.shardFlickerEnabled {
+                slider(
+                    L10n.t("shardFlickerDuration"),
+                    value: store.binding(\.shardFlickerDuration),
+                    range: EffectColoring.flickerDurationMin...EffectColoring.flickerDurationMax
+                )
+                .help(L10n.t("shardFlickerDurationHelp"))
+                slider(
+                    L10n.t("shardFlickerFrequency"),
+                    value: store.binding(\.shardFlickerFrequency),
+                    range: EffectColoring.flickerFrequencyMin...EffectColoring.flickerFrequencyMax,
+                    decimals: 0
+                )
+                .help(L10n.t("shardFlickerFrequencyHelp"))
+            }
 
             Divider()
 
-            Text(L10n.t("trailColorSection"))
-            Picker(L10n.t("trailColorMode"), selection: store.binding(\.trailColorMode)) {
-                Text(L10n.t("colorModeOriginal")).tag(TrailColorMode.original.rawValue)
-                Text(L10n.t("colorModeSolid")).tag(TrailColorMode.solid.rawValue)
-                Text(L10n.t("colorModeGradient")).tag(TrailColorMode.gradient.rawValue)
-            }
-            .labelsHidden()
-            if store.model.trailColorMode != TrailColorMode.original.rawValue {
-                HexColorRow(title: L10n.t("trailColor"), hex: store.hexStringBinding(\.trailColor))
-            }
-            if store.model.trailColorMode == TrailColorMode.gradient.rawValue {
-                HexColorRow(title: L10n.t("trailColorEnd"), hex: store.hexStringBinding(\.trailColorEnd))
-            }
+            partColorBlock(
+                title: L10n.t("trailColorSection"),
+                mode: store.binding(\.trailColorMode),
+                startTitle: L10n.t("trailColor"),
+                endTitle: L10n.t("trailColorEnd"),
+                start: store.hexStringBinding(\.trailColor),
+                end: store.hexStringBinding(\.trailColorEnd)
+            )
+            partColorBlock(
+                title: L10n.t("glowColorSection"),
+                mode: store.binding(\.glowColorMode),
+                startTitle: L10n.t("glowColor"),
+                endTitle: L10n.t("glowColorEnd"),
+                start: store.hexStringBinding(\.glowColor),
+                end: store.hexStringBinding(\.glowColorEnd)
+            )
+            Text(L10n.t("glowColorHelp"))
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Divider()
+
+            Text(L10n.t("clickDiskSection"))
+            slider(
+                L10n.t("partDuration"),
+                value: store.binding(\.diskLifetimeMs),
+                range: FXSettings.diskLifetimeMin...FXSettings.diskLifetimeMax,
+                decimals: 0
+            )
+            partColorBlock(
+                title: L10n.t("diskColor"),
+                mode: store.binding(\.diskColorMode),
+                startTitle: L10n.t("diskColor"),
+                endTitle: L10n.t("diskColorEnd"),
+                start: store.hexStringBinding(\.diskColor),
+                end: store.hexStringBinding(\.diskColorEnd)
+            )
+
+            Text(L10n.t("clickRingSection"))
+            slider(
+                L10n.t("partDuration"),
+                value: store.binding(\.ringLifetimeMs),
+                range: FXSettings.ringLifetimeMin...FXSettings.ringLifetimeMax,
+                decimals: 0
+            )
+            partColorBlock(
+                title: L10n.t("ringColor"),
+                mode: store.binding(\.ringColorMode),
+                startTitle: L10n.t("ringColor"),
+                endTitle: L10n.t("ringColorEnd"),
+                start: store.hexStringBinding(\.ringColor),
+                end: store.hexStringBinding(\.ringColorEnd)
+            )
 
             Text(L10n.t("particleColorSection"))
+            slider(
+                L10n.t("partDuration"),
+                value: store.binding(\.clickShardLifetimeMs),
+                range: FXSettings.clickShardLifetimeMin...FXSettings.clickShardLifetimeMax,
+                decimals: 0
+            )
             Picker(L10n.t("particleColorMode"), selection: store.binding(\.particleColorMode)) {
                 Text(L10n.t("colorModeOriginal")).tag(ParticleColorMode.original.rawValue)
                 Text(L10n.t("colorModeSolid")).tag(ParticleColorMode.single.rawValue)
+                Text(L10n.t("colorModeGradient")).tag(ParticleColorMode.gradient.rawValue)
                 Text(L10n.t("colorModePalette")).tag(ParticleColorMode.palette.rawValue)
                 Text(L10n.t("colorModeRandomHue")).tag(ParticleColorMode.randomHue.rawValue)
             }
             .labelsHidden()
-            if store.model.particleColorMode == ParticleColorMode.single.rawValue {
+            if store.model.particleColorMode == ParticleColorMode.single.rawValue
+                || store.model.particleColorMode == ParticleColorMode.gradient.rawValue {
                 HexColorRow(title: L10n.t("particleColor"), hex: store.hexStringBinding(\.particleColor))
+            }
+            if store.model.particleColorMode == ParticleColorMode.gradient.rawValue {
+                HexColorRow(title: L10n.t("particleColorEnd"), hex: store.hexStringBinding(\.particleColorEnd))
             }
             if store.model.particleColorMode == ParticleColorMode.palette.rawValue {
                 ForEach(Array(store.model.particlePalette.enumerated()), id: \.offset) { item in
@@ -283,6 +349,30 @@ struct SettingsPanelView: View {
         decimals: Int = 2
     ) -> some View {
         SliderWithNumber(title: title, value: value, range: range, decimals: decimals)
+    }
+
+    @ViewBuilder
+    private func partColorBlock(
+        title: String,
+        mode: Binding<String>,
+        startTitle: String,
+        endTitle: String,
+        start: Binding<String>,
+        end: Binding<String>
+    ) -> some View {
+        Text(title)
+        Picker(title, selection: mode) {
+            Text(L10n.t("colorModeOriginal")).tag(TrailColorMode.original.rawValue)
+            Text(L10n.t("colorModeSolid")).tag(TrailColorMode.solid.rawValue)
+            Text(L10n.t("colorModeGradient")).tag(TrailColorMode.gradient.rawValue)
+        }
+        .labelsHidden()
+        if mode.wrappedValue != TrailColorMode.original.rawValue {
+            HexColorRow(title: startTitle, hex: start)
+        }
+        if mode.wrappedValue == TrailColorMode.gradient.rawValue {
+            HexColorRow(title: endTitle, hex: end)
+        }
     }
 }
 

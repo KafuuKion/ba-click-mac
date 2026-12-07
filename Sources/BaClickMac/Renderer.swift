@@ -152,9 +152,6 @@ final class Renderer: NSObject, MTKViewDelegate {
         self.bloomEnabled = getenv("BA_DISABLE_BLOOM") == nil
         self.bloomDebugView = getenv("BA_BLOOM_DEBUG_VIEW") != nil
         self.settings = FXSettings.load()
-        particleSystem.ringScale = settings.ringScale
-        particleSystem.shardScale = settings.shardScale
-        particleSystem.themeAssets = settings.themeAssets
         dlog("[renderer] bloomEnabled=\(self.bloomEnabled) settings=disk\(settings.diskScale) ring\(settings.ringScale)")
 
         let samplerDescriptor = MTLSamplerDescriptor()
@@ -267,6 +264,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         view.delegate = self
         currentView = view
         updateProjection(view: view)
+        syncParticleSettings()
         syncThemeTextures()
     }
 
@@ -297,14 +295,21 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
         settings = newSettings
-        particleSystem.ringScale = newSettings.ringScale
-        particleSystem.shardScale = newSettings.shardScale
-        particleSystem.themeAssets = newSettings.themeAssets
-        particleSystem.shardFlickerEnabled = newSettings.shardFlickerEnabled
-        particleSystem.particleColorMode = newSettings.particleColorMode
-        particleSystem.particleColorHex = newSettings.particleColor
-        particleSystem.particlePalette = newSettings.particlePalette
+        syncParticleSettings()
         syncThemeTextures()
+    }
+
+    private func syncParticleSettings() {
+        particleSystem.ringScale = settings.ringScale
+        particleSystem.shardScale = settings.shardScale
+        particleSystem.themeAssets = settings.themeAssets
+        particleSystem.shardFlickerEnabled = settings.shardFlickerEnabled
+        particleSystem.particleColorMode = settings.particleColorMode
+        particleSystem.particleColorHex = settings.particleColor
+        particleSystem.particlePalette = settings.particlePalette
+        particleSystem.diskLifetimeMs = Double(settings.diskLifetimeMs)
+        particleSystem.ringLifetimeMs = Double(settings.ringLifetimeMs)
+        particleSystem.clickShardLifetimeMs = Double(settings.clickShardLifetimeMs)
     }
 
     func draw(in view: MTKView) {
@@ -417,6 +422,15 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.setFragmentBytes(&sampleScaleAndIntensity, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
             var falloff = settings.bloomFalloff
             encoder.setFragmentBytes(&falloff, length: MemoryLayout<Float>.size, index: 2)
+            let tints = EffectColoring.bloomTints(
+                mode: settings.glowColorMode,
+                startHex: settings.glowColor,
+                endHex: settings.glowColorEnd
+            )
+            var bloomInner = SIMD4<Float>(tints.inner.x, tints.inner.y, tints.inner.z, 0)
+            var bloomOuter = SIMD4<Float>(tints.outer.x, tints.outer.y, tints.outer.z, 0)
+            encoder.setFragmentBytes(&bloomInner, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
+            encoder.setFragmentBytes(&bloomOuter, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
@@ -539,7 +553,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     private func appendDisks(to vertices: inout [TexturedVertex]) {
         for burst in particleSystem.bursts {
-            let progress = Float(burst.ageMs / Double(BAEffect.disk.lifetimeMs))
+            let progress = Float(burst.ageMs / max(particleSystem.diskLifetimeMs, 1))
             guard progress >= 0, progress < 1 else { continue }
 
             let alpha = BAEval.number(BAEffect.disk.alphaKeys, progress)
@@ -548,7 +562,14 @@ final class Renderer: NSObject, MTKViewDelegate {
 // disk.radius is a radius in px; the sprite size is the full width (2r) so
             // the disk matches the arcs' radius (both ~0.12 world units).
             let size = BAEffect.disk.radius * 2 * settings.diskScale * BAEval.hermite(BAEffect.disk.sizeKeys, progress) * scale
-            let color = BAEval.color(BAEffect.disk.colorKeys, progress)
+            let original = BAEval.color(BAEffect.disk.colorKeys, progress)
+            let color = EffectColoring.partColor(
+                mode: settings.diskColorMode,
+                startHex: settings.diskColor,
+                endHex: settings.diskColorEnd,
+                original: original,
+                t: progress
+            )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.disk.emission)
             appendTexturedSprite(
                 center: burst.position,
@@ -566,13 +587,20 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     private func appendRings(to vertices: inout [RingVertex]) {
         for burst in particleSystem.bursts {
-            let progress = Float(burst.ageMs / Double(BAEffect.rings.lifetimeMs))
+            let progress = Float(burst.ageMs / max(particleSystem.ringLifetimeMs, 1))
             guard progress >= 0, progress < 1 else { continue }
 
             let sizeFactor = BAEval.hermite(BAEffect.rings.sizeKeys, progress)
             // Original Custom1.x dissolve is a linear key curve (1 -> 0 -> 1).
             let dissolve = BAEval.number(BAEffect.rings.dissolveKeys, progress)
-            let color = BAEval.color(BAEffect.rings.colorKeys, progress)
+            let original = BAEval.color(BAEffect.rings.colorKeys, progress)
+            let color = EffectColoring.partColor(
+                mode: settings.ringColorMode,
+                startHex: settings.ringColor,
+                endHex: settings.ringColorEnd,
+                original: original,
+                t: progress
+            )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.rings.hdrIntensity)
 
             let widthMultiplier = BAEval.lerp(BAEffect.rings.widthStart, BAEffect.rings.widthEnd, progress)
@@ -600,7 +628,12 @@ final class Renderer: NSObject, MTKViewDelegate {
             let progress = Float(shard.ageMs / shard.lifetimeMs)
             guard progress >= 0, progress < 1 else { continue }
 
-            let alpha = EffectColoring.shardAlpha(progress: progress, flicker: settings.shardFlickerEnabled)
+            let alpha = EffectColoring.shardAlpha(
+                progress: progress,
+                flicker: settings.shardFlickerEnabled,
+                duration: settings.shardFlickerDuration,
+                frequency: settings.shardFlickerFrequency
+            )
             guard alpha > 0.01 else { continue }
 
             let baseSize = ParticleSystem.shardDrawSize(
@@ -613,7 +646,19 @@ final class Renderer: NSObject, MTKViewDelegate {
             let size = baseSize * (useSVG ? ThemeSampler.sizeMultiplier(for: shard.themeId, assets: settings.themeAssets) : 1)
             guard size > 0.5 else { continue }
 
-            let color = shard.tint ?? BAEval.color(BAEffect.shards.colorKeys, progress)
+            let original = BAEval.color(BAEffect.shards.colorKeys, progress)
+            let color: SIMD3<Float>
+            if settings.particleColorMode == ParticleColorMode.gradient.rawValue {
+                color = EffectColoring.partColor(
+                    mode: TrailColorMode.gradient.rawValue,
+                    startHex: settings.particleColor,
+                    endHex: settings.particleColorEnd,
+                    original: original,
+                    t: Float(progress)
+                )
+            } else {
+                color = shard.tint ?? original
+            }
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
             if useSVG, let id = shard.themeId {
                 var batch = svgs[id] ?? []
