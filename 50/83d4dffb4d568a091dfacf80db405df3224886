@@ -1,0 +1,35 @@
+build.sh
+  s_b85db5ec4c2df5::t_b6effbcf5d4986 20-21
+Tests/main.swift
+  s_b85db5ec4c2df5::t_23c839476a2df0 857
+  s_b85db5ec4c2df5::t_b2a50093e64475 239-245
+README.md
+  s_b85db5ec4c2df5::t_70bdd450676a20 261-274
+PROJECT.md
+  s_b85db5ec4c2df5::t_eaa21f9ac07d46 54
+docs/progress.md
+  s_b85db5ec4c2df5::t_a08d171a6b5886 272-283
+CHANGELOG.md
+  s_b85db5ec4c2df5::t_c355aec295ca66 9-12,17-23,26,29-40
+Sources/BaClickMac/AppInfo.swift
+  s_b85db5ec4c2df5::t_9e938782ba2081 7-9,15-17,25
+docs/requirements.md
+  s_b85db5ec4c2df5::t_407673d2b14da1 192-197
+  s_b85db5ec4c2df5::t_7ee52365a3b72c 275-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "5083d4dffb4d568a091dfacf80db405df3224886",
+  "prompts": {},
+  "sessions": {
+    "s_b85db5ec4c2df5": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c2fa2f03-eadf-49a2-a47e-b43cf2405594",
+        "model": "headless"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
