@@ -181,3 +181,18 @@
 - `CGEvent.postToPid` 向 `screencaptureui` 发 Escape，这一轮没有关闭 UI；全局 Escape（`CGEvent.post(tap: .cghidEventTap)`）可以关闭。
 - 因此自动化测试只在确认 layer-1499 shield 存在时发全局 Escape，避免按键落到前台编辑器。Snipaste 的 Snipper 仍用 `CGEvent.postToPid(507, Escape)`，只影响 Snipaste。
 - 本轮测试中，合成的鼠标点击（`CGEvent.post` 和 `CGEvent.postToPid` 都试过）没有触发 Snipaste 截图。测试不能用合成点击判断窗口识别是否成功；改用向 Snipaste 进程发 Escape 结束 Snipper。Escape 会按当前检测到的窗口保存，`Screenshot` 日志里的范围就是检测结果。
+
+## 2026-12-07
+
+### 追加需求记录
+
+- 用户追加4条 BA Click 需求，已在 `docs/requirements.md` 第5节按原话留档，编号为5至8，避免和原有1至4混淆。
+- 本轮只记录，不实现。待确认问题见 `docs/requirements.md` 5.4。
+- 用户要求：后续仅在绝对必要时发送截图快捷键，因为需要并行使用这台Mac。
+
+### Snipaste 维护
+
+- 热键守护脚本已安装到 `~/Library/Application Support/SnipasteHotkeyGuard/guard.sh`，登录项已改为执行该脚本。健康实例不重启、停止实例可拉起、Automator 端到端测试均通过；真实登录周期待验证。
+- 调色板：已逆向 `Interface/palette` 的 base64 + qCompress + QDataStream 格式，并做过写入实验。配置能被解析和回写，但 Paste 窗口的快速预设条仍显示默认色，说明该键不驱动可见预设。可见粉色实测为 `#FFAEC9`。
+- 脚本、配置基线、格式说明和状态已归档到 `snipaste/`，不包含截图、日志等缓存。
+- 详情见 `snipaste/README.md` 和 `snipaste/palette-format.md`。

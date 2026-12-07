@@ -7,7 +7,7 @@
 1. 应用已运行时，重复启动会呼出设置面板。
 2. 避免 macOS 自带截图工具的窗口选择器把本应用的全屏叠层当成可截图窗口。
 
-另外记录了本轮不实现的配色、拖尾长度、超高采样率需求。
+另外记录了本轮不实现的配色、拖尾长度、超高采样率需求，以及2026-12-07追加的点击最小范围、SVG主题、全局粒子大小、外发光混合模式需求。
 
 ## 先读哪些文件
 
@@ -17,6 +17,7 @@
 | `docs/progress.md` | 按时间顺序的进展、当前状态、事故记录 |
 | `docs/research.md` | 截图窗口选择器与 Snipaste 窗口识别调研、来源链接、本机实验数据 |
 | `README.md` | 上游项目说明（功能、构建方式） |
+| `snipaste/README.md` | 相邻维护：Snipaste 热键守护与调色板，含脚本、配置基线和状态 |
 | `Sources/BaClickMac/main.swift` | 应用入口、单实例检查 |
 | `Sources/BaClickMac/SingleInstance.swift` | `flock` 单实例实现 |
 | `Sources/BaClickMac/InstanceActivation.swift` | 第二个实例通知已运行实例打开设置面板 |
@@ -45,6 +46,7 @@
   - Snipaste 窗口识别：叠层常驻 layer 103，Snipaste 的检测器会跳过 layer >= 103 的窗口。已验证它能选中下方的 OpenCode 窗口。
 - 已知取舍：layer 103 高于菜单栏和 Dock，特效会显示在它们之上。临时升层经实测不可行，因为 Snipaste 会缓存 Snipper 打开时的窗口列表。用户已确认接受常驻103。
 - 第3、4项未实现，本轮不做；第4项已完成可行性调研，见 `docs/research.md` 第4节。
+- 2026-12-07追加第5至8项：点击最小范围、SVG主题、全局粒子大小、外发光混合模式。目前仅记录，未实现；详见 `docs/requirements.md` 第5节。
 - 测试：`./test.sh` 458 项通过，0 失败；`./build.sh`、`./build-app.sh` 通过。
 - 用户已确认接受常驻103。
 - 待实际使用确认：用 Snipaste 区域截图时截图画面不含特效。
