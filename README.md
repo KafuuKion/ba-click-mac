@@ -17,11 +17,11 @@ It creates transparent, borderless, **click-through** overlays covering all atta
 | Overlay | Transparent click-through overlays on all attached screens; never steals focus | 所有屏幕透明可穿透覆盖层；从不抢占焦点 |
 | Click effect | Center disk → two arcs (弧光) from random sides spread/converge → disk fades → arcs shrink; flying shards | 中心圆盘 → 随机两侧弧光相向扩散/汇聚 → 圆盘消失 → 弧光收缩；飞散碎片 |
 | Trail | Cursor trail with width taper (tail thins, color stays constant) | 鼠标光迹，尾部收细（颜色不变） |
-| Glow | Ported original `MXFinalBloom` (multi-level pyramid, prefilter → downsample → upsample → additive). The halo is composited with alpha 0 so a light desktop is not darkened. | 移植原版`MXFinalBloom`（多级金字塔：预过滤→降采样→升采样→叠加）。外发光以alpha 0加色合成，浅色桌面不会被压暗。 |
+| Glow | Ported original `MXFinalBloom` (multi-level pyramid, prefilter → downsample → upsample → additive). The halo src-overs as a light cyan tint so it stays visible on white without a muddy navy sheet. | 移植原版`MXFinalBloom`（多级金字塔：预过滤→降采样→升采样→叠加）。外发光用偏亮青色src-over，白底上仍可见，不会变成脏蓝雾。 |
 | Fullscreen | NSPanel (`fullScreenAuxiliary`) is carried into fullscreen apps' Spaces automatically — works over QQ / Chrome fullscreen video | NSPanel（`fullScreenAuxiliary`）自动进入全屏应用的 Space —— QQ / Chrome 全屏视频下均正常 |
 | Live tuning | The panel applies changes live (persisted to `settings.json`); the file itself is read at launch, partial files allowed | 面板实时调参（防抖写入 `settings.json`）；配置文件本身在启动时读取，允许只写要改的键 |
 | Power saving | Stops rendering when idle; no GPU work behind hidden fullscreen (`showInFullscreen=false`) | 闲置时停止渲染；隐藏全屏时不产生 GPU 开销（`showInFullscreen=false`） |
-| Management panel | Apple-native panel via the menu bar icon: effect on/off, launch at login, trail mode/thickness/glow, click size/brightness/opacity, triangle size, SVG particle themes, refresh rate, right/middle-click toggles, power-saver toggle, force topmost, click statistics, auto update check, update status with the running version, reset to defaults, language selector | 菜单栏图标打开的Apple原生管理面板：效果开关、开机自启、仅接通电源时启用、强制置顶、尾迹模式/粗细/辉光、点击大小/亮度/透明度、三角粒子大小、SVG主题粒子、刷新率、右键/中键开关、点击统计、自动检测更新、检查更新 + GitHub仓库（状态栏常显当前版本号）、恢复默认设置、语言选择 |
+| Management panel | Apple-native panel via the menu bar icon: effect on/off, launch at login, trail mode/thickness/glow/color, click size/brightness/opacity, particle size/opacity/sparkle/color, SVG particle themes with per-asset size and rotation, refresh rate, right/middle-click toggles, power-saver toggle, force topmost, click statistics, auto update check, update status with the running version, reset to defaults, language selector | 菜单栏图标打开的Apple原生管理面板：效果开关、开机自启、仅接通电源时启用、强制置顶、尾迹模式/粗细/辉光/颜色、点击大小/亮度/透明度、粒子大小/不透明度/闪烁/颜色、带尺寸和旋转校准的SVG主题粒子、刷新率、右键/中键开关、点击统计、自动检测更新、检查更新 + GitHub仓库（状态栏常显当前版本号）、恢复默认设置、语言选择 |
 | Repeated launch | Opening the app again while it is running brings the existing settings panel forward instead of starting a second overlay | 应用已运行时再次打开会呼出已有设置面板，不会叠加第二个覆盖层 |
 | Screenshot friendly | The effect is excluded from screenshots and recordings; the overlay level is skipped by Snipaste's window detector, and while the macOS built-in capture UI is open the overlays step out so its window picker reaches the app underneath | 特效不进入截图和录屏；叠层层级会被 Snipaste 的窗口识别跳过，系统自带截图工具打开时覆盖层临时让出窗口栈，窗口截图能选到下方真实应用 |
 | i18n | Chinese/English/Japanese UI with a language selector in the panel (auto-detect by default) | 中/英/日三语界面，面板内置语言选择器（默认跟随系统） |
@@ -220,9 +220,16 @@ The app reads `settings.json` from the **current working directory**, the **exec
 | `middleClickEnabled` | `true` | Spawn the click effect on middle-click (button 3) / 中键点击触发效果 |
 | `clickBrightness` | `1.0` | Click effect brightness / 点击效果亮度 |
 | `clickDiskOpacity` | `1.0` | Click disk opacity (higher = more opaque) / 点击圆盘不透明度（越高越实） |
-| `triangleScale` | `1.0` | Global triangle/shard size (`0...4`); independent of click size; 100% baseline for SVG themes / 全局三角粒子大小（`0...4`），与点击效果大小独立，也是SVG主题尺寸百分比的100%基准 |
-| `themeAssets` | `[]` | Imported SVGs that replace triangle shards. Each item has enable, probability 0–100, size 0–1000 (% of `triangleScale`). Files live in `~/Library/Application Support/BA Click/themes/`, not in git. / 导入的SVG替换三角粒子。每项可启用、概率0至100、尺寸0至1000（相对`triangleScale`的百分比）。文件在`~/Library/Application Support/BA Click/themes/`，不进git。 |
-| `triangleOpacity` | `1.0` | Triangle particle opacity (higher = more opaque) / 三角粒子不透明度（越高越实） |
+| `triangleScale` | `1.0` | Global particle size (`0...4`); independent of click size; 100% baseline for SVG themes / 全局粒子大小（`0...4`），与点击效果大小独立，也是SVG主题尺寸百分比的100%基准 |
+| `triangleOpacity` | `1.0` | Particle opacity (higher = more opaque) / 粒子不透明度（越高越实） |
+| `shardFlickerEnabled` | `true` | Original shard alpha flicker; off = smooth fade / 粒子闪烁；关闭后只淡入淡出 |
+| `trailColorMode` | `original` | `original` / `solid` / `gradient` / 尾迹颜色：默认、单色、渐变 |
+| `trailColor` | `#00A0FF` | Trail head/solid color / 尾迹（头或单色）颜色 |
+| `trailColorEnd` | `#003282` | Trail tail color when gradient / 尾迹末端颜色（渐变时） |
+| `particleColorMode` | `original` | `original` / `single` / `palette` / `randomHue` / 粒子颜色：默认、单色、颜色集、随机色相 |
+| `particleColor` | `#5FC5FF` | Particle solid color / 粒子单色 |
+| `particlePalette` | `[]` | Hex colors for palette mode / 颜色集 |
+| `themeAssets` | `[]` | Imported SVGs that replace default particles. Each item has enable, probability 0–100, size 0–1000 (% of `triangleScale`), rotation degrees. Files live in `~/Library/Application Support/BA Click/themes/`, not in git. / 导入的SVG替换默认粒子。每项可启用、概率0至100、尺寸0至1000（相对`triangleScale`）、旋转角度。文件在`~/Library/Application Support/BA Click/themes/`，不进git。 |
 | `refreshRate` | `60` | Render refresh rate (30/60/120/240) / 渲染刷新率 |
 
 > **Launch at login** is not persisted in `settings.json` — it's system state (SMAppService / LaunchAgent) toggled by the panel's launch-at-login switch.

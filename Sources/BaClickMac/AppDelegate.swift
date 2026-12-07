@@ -454,6 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for overlay in overlays {
                 overlay.window.alphaValue = 0
                 overlay.window.orderOut(nil)
+                overlay.window.setIsVisible(false)
                 overlay.renderer.particleSystem.clear()
             }
             return
@@ -465,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !fullscreenHidden else { return }
         for overlay in overlays {
             overlay.window.alphaValue = 1
+            overlay.window.setIsVisible(true)
         }
         startRenderTimer()
         for overlay in overlays {

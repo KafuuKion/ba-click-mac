@@ -9,13 +9,12 @@ import CoreGraphics
 /// The reliable fix is to take the overlays out of the window server while the
 /// screenshot UI is on screen, and put them back when it exits.
 ///
-/// The UI process (`com.apple.screencaptureui`) is NOT a good activity signal.
-/// After its toolbar / picker disappears it stays alive for several seconds
-/// with an on-screen layer-24 window. Polling its lifetime therefore kept the
-/// overlays hidden long after the UI was gone, and clicks made in the meantime
-/// queued up. What matters is the high-level input shield / toolbar at layer
-/// 1498/1499. Those windows leave the screen immediately when the UI closes,
-/// so a cheap 20 Hz window-list poll restores the overlays right away.
+/// Matching only layer >= 1498 plus a bundle-id lookup missed window-picker
+/// mode: that UI often lives around layer 25...1000, and
+/// `NSRunningApplication.bundleIdentifier` is frequently nil for the agent.
+/// Interactive capture windows are now: on-screen, alpha > 0, layer above the
+/// lingering layer-24 leftover, owned by screencapture / screencaptureui /
+/// Screenshot (name or bundle id).
 final class ScreenshotUIMonitor {
     /// Agent that hosts the crosshair / window picker / toolbar.
     static let screencaptureUIBundleID = "com.apple.screencaptureui"
@@ -24,12 +23,9 @@ final class ScreenshotUIMonitor {
     /// The command-line `screencapture` process (no NSRunningApplication /
     /// bundle id) owns the full-screen input shield before the UI agent starts.
     static let screencaptureProcessName = "screencapture"
-    /// Capture UI input shield / toolbar layer. The `screencapture` CLI also
-    /// owns a short-lived shield before the agent launches, but that process
-    /// can outlive a crashed agent; the CLI shield only counts while the UI
-    /// agent process is running. The lingering layer-24 window kept alive
-    /// after the UI closes is below this threshold and must not count.
-    static let uiWindowMinLayer = 1498
+    /// After the UI closes, the agent keeps a layer-24 window for a few
+    /// seconds. That leftover must not keep the overlays hidden.
+    static let lingeringMaxLayer = 24
 
     /// Called on the main thread whenever the screenshot UI appears or exits.
     var onChange: ((Bool) -> Void)?
@@ -65,22 +61,12 @@ final class ScreenshotUIMonitor {
         guard let list = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
         ) as? [[String: Any]] else {
-            // The window server should always answer; fall back to process
-            // lifetime only if it does not.
             return isScreenshotUIProcessRunning()
         }
         return isScreenshotUIActive(in: list, uiProcessRunning: isScreenshotUIProcessRunning())
     }
 
-    /// Pure predicate (unit-tested). A window counts as the capture UI when it
-    /// is on screen, visible, at or above the input-shield layer, and either
-    /// belongs to the UI agent, or is the `screencapture` CLI shield while the
-    /// UI agent is running.
-    ///
-    /// The CLI shield appears before the agent's own toolbar, so hiding on the
-    /// agent window alone would let the window picker hit-test the overlay
-    /// during that gap. Requiring the agent process stops a stale shield
-    /// (left behind by a crashed / killed UI) from hiding the overlays forever.
+    /// Pure predicate (unit-tested).
     static func isScreenshotUIActive(
         in windows: [[String: Any]],
         uiProcessRunning: Bool,
@@ -89,23 +75,37 @@ final class ScreenshotUIMonitor {
         }
     ) -> Bool {
         for window in windows {
-            guard let pid = window[kCGWindowOwnerPID as String] as? Int,
-                  let layer = window[kCGWindowLayer as String] as? Int,
-                  layer >= uiWindowMinLayer else { continue }
+            guard let pid = window[kCGWindowOwnerPID as String] as? Int else { continue }
+            let owner = window[kCGWindowOwnerName as String] as? String
+            let bundleID = bundleIDForPID(pid_t(pid))
+            guard isCaptureOwner(name: owner, bundleID: bundleID) else { continue }
             let onscreen = window[kCGWindowIsOnscreen as String] as? Bool ?? true
-            guard onscreen else { continue }
             let alpha = window[kCGWindowAlpha as String] as? Double ?? 1
-            guard alpha > 0 else { continue }
-            if window[kCGWindowOwnerName as String] as? String == screencaptureProcessName {
+            let layer = window[kCGWindowLayer as String] as? Int ?? 0
+            guard onscreen, alpha > 0, layer > lingeringMaxLayer else { continue }
+            if owner == screencaptureProcessName && !isCaptureAgent(bundleID: bundleID) {
                 if uiProcessRunning { return true }
                 continue
             }
-            guard let bundleID = bundleIDForPID(pid_t(pid)) else { continue }
-            if bundleID == screencaptureUIBundleID || bundleID == screenshotLauncherBundleID {
-                return true
-            }
+            return true
         }
         return false
+    }
+
+    static func isCaptureOwner(name: String?, bundleID: String?) -> Bool {
+        if isCaptureAgent(bundleID: bundleID) { return true }
+        guard let name, !name.isEmpty else { return false }
+        let lower = name.lowercased()
+        if lower == screencaptureProcessName { return true }
+        if lower == "screencaptureui" || lower == "screenshot" { return true }
+        if lower.contains("screencapture") { return true }
+        if name.contains("スクリーンショット") { return true }
+        return false
+    }
+
+    static func isCaptureAgent(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return bundleID == screencaptureUIBundleID || bundleID == screenshotLauncherBundleID
     }
 
     private static func isScreenshotUIProcessRunning() -> Bool {

@@ -102,6 +102,43 @@ final class SettingsStore: ObservableObject {
         changed()
     }
 
+    func hexColorBinding(_ keyPath: WritableKeyPath<FXSettings, String>) -> Binding<Color> {
+        Binding(
+            get: { ColorHex.color(self.model[keyPath: keyPath]) },
+            set: { newValue in
+                self.model[keyPath: keyPath] = ColorHex.string(from: newValue)
+                self.changed()
+            }
+        )
+    }
+
+    func addPaletteColor() {
+        model.particlePalette.append(model.particleColor)
+        changed()
+    }
+
+    func removePaletteColor(at index: Int) {
+        guard model.particlePalette.indices.contains(index) else { return }
+        model.particlePalette.remove(at: index)
+        changed()
+    }
+
+    func paletteColorBinding(_ index: Int) -> Binding<Color> {
+        Binding(
+            get: {
+                guard self.model.particlePalette.indices.contains(index) else {
+                    return ColorHex.color(ColorHex.defaultParticle)
+                }
+                return ColorHex.color(self.model.particlePalette[index])
+            },
+            set: { newValue in
+                guard self.model.particlePalette.indices.contains(index) else { return }
+                self.model.particlePalette[index] = ColorHex.string(from: newValue)
+                self.changed()
+            }
+        )
+    }
+
     func themeBinding<T>(_ id: String, _ keyPath: WritableKeyPath<ThemeAsset, T>) -> Binding<T> {
         Binding(
             get: {

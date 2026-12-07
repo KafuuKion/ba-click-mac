@@ -9,6 +9,7 @@ struct SettingsPanelView: View {
     @State private var confirmReset = false
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(L10n.t("language"))
@@ -57,6 +58,53 @@ struct SettingsPanelView: View {
             slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
             slider(L10n.t("triangleScale"), value: store.binding(\.triangleScale), range: FXSettings.triangleScaleMin...FXSettings.triangleScaleMax)
             slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0)
+            Toggle(L10n.t("shardFlicker"), isOn: store.binding(\.shardFlickerEnabled))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .help(L10n.t("shardFlickerHelp"))
+
+            Divider()
+
+            Text(L10n.t("trailColorSection"))
+            Picker(L10n.t("trailColorMode"), selection: store.binding(\.trailColorMode)) {
+                Text(L10n.t("colorModeOriginal")).tag(TrailColorMode.original.rawValue)
+                Text(L10n.t("colorModeSolid")).tag(TrailColorMode.solid.rawValue)
+                Text(L10n.t("colorModeGradient")).tag(TrailColorMode.gradient.rawValue)
+            }
+            .labelsHidden()
+            if store.model.trailColorMode != TrailColorMode.original.rawValue {
+                ColorPicker(L10n.t("trailColor"), selection: store.hexColorBinding(\.trailColor), supportsOpacity: false)
+            }
+            if store.model.trailColorMode == TrailColorMode.gradient.rawValue {
+                ColorPicker(L10n.t("trailColorEnd"), selection: store.hexColorBinding(\.trailColorEnd), supportsOpacity: false)
+            }
+
+            Text(L10n.t("particleColorSection"))
+            Picker(L10n.t("particleColorMode"), selection: store.binding(\.particleColorMode)) {
+                Text(L10n.t("colorModeOriginal")).tag(ParticleColorMode.original.rawValue)
+                Text(L10n.t("colorModeSolid")).tag(ParticleColorMode.single.rawValue)
+                Text(L10n.t("colorModePalette")).tag(ParticleColorMode.palette.rawValue)
+                Text(L10n.t("colorModeRandomHue")).tag(ParticleColorMode.randomHue.rawValue)
+            }
+            .labelsHidden()
+            if store.model.particleColorMode == ParticleColorMode.single.rawValue {
+                ColorPicker(L10n.t("particleColor"), selection: store.hexColorBinding(\.particleColor), supportsOpacity: false)
+            }
+            if store.model.particleColorMode == ParticleColorMode.palette.rawValue {
+                ForEach(Array(store.model.particlePalette.enumerated()), id: \.offset) { item in
+                    HStack {
+                        ColorPicker(L10n.t("particleColor"), selection: store.paletteColorBinding(item.offset), supportsOpacity: false)
+                        Button(L10n.t("removePaletteColor")) {
+                            store.removePaletteColor(at: item.offset)
+                        }
+                        .controlSize(.mini)
+                    }
+                }
+                Button(L10n.t("addPaletteColor")) {
+                    store.addPaletteColor()
+                }
+                .controlSize(.small)
+            }
 
             Divider()
 
@@ -73,14 +121,11 @@ struct SettingsPanelView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(store.model.themeAssets) { asset in
-                            themeRow(asset)
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(store.model.themeAssets) { asset in
+                        themeRow(asset)
                     }
                 }
-                .frame(maxHeight: 180)
             }
 
             Divider()
@@ -162,7 +207,9 @@ struct SettingsPanelView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .padding(.top, 30) // clear the native traffic lights (fullSizeContentView)
-        .frame(width: 360)
+        .frame(width: 380)
+        }
+        .frame(maxHeight: 640)
     }
 
     private var updateBusy: Bool {
@@ -212,6 +259,7 @@ struct SettingsPanelView: View {
             }
             slider(L10n.t("themeProbability"), value: store.themeBinding(asset.id, \.probability), range: ThemeAsset.probabilityMin...ThemeAsset.probabilityMax)
             slider(L10n.t("themeSize"), value: store.themeBinding(asset.id, \.sizePercent), range: ThemeAsset.sizePercentMin...ThemeAsset.sizePercentMax)
+            slider(L10n.t("themeRotation"), value: store.themeBinding(asset.id, \.rotationDegrees), range: ThemeAsset.rotationMin...ThemeAsset.rotationMax)
         }
     }
 
@@ -237,7 +285,7 @@ final class SettingsPanelController: NSObject {
     /// custom level) so effects render on top, but above normal app windows
     /// (level 0). normal = 0, panel = 2.
     private static let panelWindowLevel = NSWindow.Level(rawValue: 2)
-    private static let minPanelWidth: CGFloat = 360
+    private static let minPanelWidth: CGFloat = 380
 
     private let store: SettingsStore
     private let updates: UpdateManager
@@ -262,7 +310,7 @@ final class SettingsPanelController: NSObject {
 
         let panel = NSPanel(
             contentRect: contentRect,
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .nonactivatingPanel],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )

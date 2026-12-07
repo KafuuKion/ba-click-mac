@@ -237,10 +237,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.2.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 2, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.1.1") == 1, "1.2.0 is after 1.1.1")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.2.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.3.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 3, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.2.0") == 1, "1.3.0 is after 1.2.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.3.0 is after upstream 1.0.0")
 }
 
 // MARK: - L10n Japanese + language override
@@ -473,14 +473,31 @@ func testScreenshotUIMonitor() {
         "screenshot UI: agent window counts without the process fallback"
     )
 
-    // Layer 1000 is the toolbar shadow, not the input shield.
+    // Window-picker chrome often sits well below layer 1498. Any capture
+    // window above the lingering layer-24 leftover must hide the overlays.
     expect(
-        !ScreenshotUIMonitor.isScreenshotUIActive(
+        ScreenshotUIMonitor.isScreenshotUIActive(
             in: [window(pid: uiPID, layer: 1000)],
             uiProcessRunning: true,
             bundleIDForPID: resolver
         ),
-        "screenshot UI: sub-shield window is not active"
+        "screenshot UI: capture window above linger layer is active"
+    )
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: 400, layer: 101, owner: "screencaptureui")],
+            uiProcessRunning: true,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: owner name matches without a bundle id"
+    )
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [window(pid: 500, layer: 0, owner: "Finder")],
+            uiProcessRunning: true,
+            bundleIDForPID: { _ in nil }
+        ),
+        "screenshot UI: process running without a capture window is not enough"
     )
 
     // Regression: after the UI closes the agent keeps a layer-24 window on
@@ -644,6 +661,9 @@ func testFXSettings() {
     expect(defaults.clickDiskOpacity == 1.0, "default clickDiskOpacity = 1.0")
     expect(defaults.triangleOpacity == 1.0, "default triangleOpacity = 1.0")
     expect(defaults.triangleScale == 1.0, "default triangleScale = 1.0")
+    expect(defaults.shardFlickerEnabled == true, "default shardFlickerEnabled = true")
+    expect(defaults.trailColorMode == TrailColorMode.original.rawValue, "default trail color is original")
+    expect(defaults.particleColorMode == ParticleColorMode.original.rawValue, "default particle color is original")
     expect(approx(FXSettings.triangleScaleMin, 0), "triangleScale min is 0")
     expect(approx(FXSettings.triangleScaleMax, 4.0), "triangleScale max is 4")
     expect(defaults.refreshRate == 60, "default refreshRate = 60")
@@ -725,6 +745,20 @@ func testFXSettings() {
     expect(decoded4.themeAssets[0].enabled == false, "themeAsset enabled")
     expect(approx(decoded4.themeAssets[0].probability, 25), "themeAsset probability")
     expect(approx(decoded4.themeAssets[0].sizePercent, 250), "themeAsset sizePercent")
+    expect(approx(decoded4.themeAssets[0].rotationDegrees, 0), "themeAsset rotation default 0")
+
+    let fragment5 = Data("{\"shardFlickerEnabled\":false,\"trailColorMode\":\"gradient\",\"trailColor\":\"#FF00AA\",\"trailColorEnd\":\"#00FF00\",\"particleColorMode\":\"palette\",\"particleColor\":\"#112233\",\"particlePalette\":[\"#AABBCC\"]}".utf8)
+    let decoded5 = try! JSONDecoder().decode(FXSettings.self, from: fragment5)
+    expect(decoded5.shardFlickerEnabled == false, "shardFlickerEnabled decodes")
+    expect(decoded5.trailColorMode == "gradient", "trailColorMode decodes")
+    expect(decoded5.trailColor == "#FF00AA", "trailColor decodes")
+    expect(decoded5.particlePalette == ["#AABBCC"], "particlePalette decodes")
+    let roundtrip5 = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded5))
+    expect(roundtrip5.trailColorEnd == "#00FF00", "trail colors round-trip")
+
+    let rotated = Data(#"{"themeAssets":[{"id":"r1","storedName":"r1.svg","displayName":"star","rotationDegrees":180}]}"#.utf8)
+    let decodedRot = try! JSONDecoder().decode(FXSettings.self, from: rotated)
+    expect(approx(decodedRot.themeAssets[0].rotationDegrees, 180), "theme rotation decodes")
     let roundtrip4 = try! JSONDecoder().decode(
         FXSettings.self,
         from: try! JSONEncoder().encode(decoded4)
@@ -797,6 +831,9 @@ func testThemeLibraryAndSpawn() {
     expect(approx(store.model.themeAssets[0].sizePercent, 300), "theme size writes through")
     store.themeBinding(importedId, \.enabled).wrappedValue = false
     expect(store.model.themeAssets[0].enabled == false, "theme enabled writes through")
+    store.themeBinding(importedId, \.rotationDegrees).wrappedValue = 90
+    expect(approx(store.model.themeAssets[0].rotationDegrees, 90), "theme rotation writes through")
+    expect(approx(ThemeSampler.rotationRadians(for: importedId, assets: store.model.themeAssets), .pi / 2), "90 degrees is pi/2")
 
     let ps = ParticleSystem()
     ps.setViewportHeight(1080)
@@ -818,35 +855,59 @@ func testThemeLibraryAndSpawn() {
     expect(store.model.themeAssets.allSatisfy { $0.id != importedId }, "remove drops the asset")
 }
 
-func testBloomCompositeDoesNotDarkenWhite() {
+func testBloomCompositeVisibleOnWhite() {
     let n = SIMD3<Float>(0.15, 0.25, 0.55)
     let coverage: Float = 0.4
     let white = SIMD3<Float>(repeating: 1)
     let black = SIMD3<Float>(repeating: 0)
 
-    let legacy = SIMD4(n * coverage, coverage)
     let halo = BloomComposite.haloOverlay(normalizedEnergy: n, coverage: coverage)
-    expect(approx(halo.w, 0), "bloom halo writes alpha 0")
-    expect(approx(halo.x, n.x * coverage) && approx(halo.y, n.y * coverage) && approx(halo.z, n.z * coverage), "halo rgb is premultiplied energy")
+    expect(halo.w > 0.2, "bloom halo writes visible alpha")
 
-    let legacyOverWhite = BloomComposite.over(desktop: white, overlay: legacy)
-    expect(legacyOverWhite.x < 1 && legacyOverWhite.y < 1, "legacy src-over halo darkens white")
+    let onWhite = BloomComposite.over(desktop: white, overlay: halo)
+    let whiteLum = onWhite.x * 0.2126 + onWhite.y * 0.7152 + onWhite.z * 0.0722
+    expect(onWhite.z > onWhite.x + 0.02, "halo on white keeps a cyan tint")
+    expect(whiteLum > 0.7, "halo on white does not collapse to a muddy dark sheet")
+    expect(whiteLum < 0.99, "halo on white is not washed out to white")
 
-    let additiveOverWhite = BloomComposite.over(desktop: white, overlay: halo)
-    expect(additiveOverWhite.x >= 1 && additiveOverWhite.y >= 1 && additiveOverWhite.z >= 1, "zero-alpha halo does not darken white")
-    expect(additiveOverWhite.x > 1 || additiveOverWhite.z > 1, "zero-alpha halo adds light on white")
+    let onBlack = BloomComposite.over(desktop: black, overlay: halo)
+    expect(onBlack.z > 0.05, "halo still visible on black")
 
-    let additiveOverBlack = BloomComposite.over(desktop: black, overlay: halo)
-    expect(additiveOverBlack.z > 0, "zero-alpha halo still visible on black")
+    let nearWhite = BloomComposite.desktopVisibleTint(SIMD3(repeating: 1))
+    expect(nearWhite.x < 0.7 && nearWhite.x > 0.4, "near-white sprites drop to a mid-tone")
 
-    expect(ShaderSource.source.contains("float4(n * a, 0.0)"), "bloom_add_fragment returns alpha 0")
+    expect(ShaderSource.source.contains("float4(n * a, a)"), "bloom_add_fragment uses src-over alpha")
+    expect(ShaderSource.source.contains("desktopVisibleTint"), "window fragments tint near-white pixels")
+}
+
+func testEffectColoring() {
+    expect(ColorHex.parse("#FF0000") == SIMD3(1, 0, 0), "parse red")
+    expect(ColorHex.string(SIMD3(0, 1, 0)) == "#00FF00", "format green")
+    expect(ColorHex.bytes255("#00A0FF").z == 255, "trail default blue is 255")
+
+    expect(EffectColoring.shardTint(mode: "original", colorHex: "#FF0000", palette: [], roll: 0.2) == nil, "original mode has no tint")
+    let single = EffectColoring.shardTint(mode: "single", colorHex: "#FF0000", palette: [], roll: 0.2)
+    expect(single != nil && approx(single!.x, 255), "single mode uses the picked color")
+    let fromSet = EffectColoring.shardTint(mode: "palette", colorHex: "#000000", palette: ["#00FF00"], roll: 0.1)
+    expect(fromSet != nil && approx(fromSet!.y, 255), "palette mode picks a set color")
+    expect(EffectColoring.shardTint(mode: "palette", colorHex: "#FF0000", palette: [], roll: 0.1) == nil, "empty palette falls back")
+
+    let original = SIMD3<Float>(0, 160, 255)
+    let solid = EffectColoring.trailColor(mode: "solid", headHex: "#FF0000", tailHex: "#0000FF", original: original, t: 0.5)
+    expect(approx(solid.x, 255), "solid trail uses head color")
+    let mid = EffectColoring.trailColor(mode: "gradient", headHex: "#FF0000", tailHex: "#0000FF", original: original, t: 0.5)
+    expect(approx(mid.x, 127.5, 1) && approx(mid.z, 127.5, 1), "gradient trail interpolates")
+
+    expect(EffectColoring.shardAlpha(progress: 0.4, flicker: true) < 0.5, "original flicker dips")
+    expect(EffectColoring.shardAlpha(progress: 0.4, flicker: false) > 0.5, "steady fade stays opaque at mid-life")
 }
 
 testBAEval()
 testParticleSystem()
 testThemeSampler()
 testThemeLibraryAndSpawn()
-testBloomCompositeDoesNotDarkenWhite()
+testBloomCompositeVisibleOnWhite()
+testEffectColoring()
 testTrailAnchorStale()
 testFXSettings()
 testL10n()

@@ -14,13 +14,18 @@ struct ThemeAsset: Codable, Equatable, Identifiable {
     var probability: Float
     /// Size 0...1000, as a percent of `triangleScale` (100 = same as the global triangle size).
     var sizePercent: Float
+    /// Clockwise degrees applied when drawing, for post-import calibration.
+    var rotationDegrees: Float
 
     static let probabilityMin: Float = 0
     static let probabilityMax: Float = 100
     static let sizePercentMin: Float = 0
     static let sizePercentMax: Float = 1000
+    static let rotationMin: Float = -180
+    static let rotationMax: Float = 180
     static let defaultProbability: Float = 100
     static let defaultSizePercent: Float = 100
+    static let defaultRotationDegrees: Float = 0
 
     init(
         id: String = UUID().uuidString,
@@ -28,7 +33,8 @@ struct ThemeAsset: Codable, Equatable, Identifiable {
         displayName: String,
         enabled: Bool = true,
         probability: Float = ThemeAsset.defaultProbability,
-        sizePercent: Float = ThemeAsset.defaultSizePercent
+        sizePercent: Float = ThemeAsset.defaultSizePercent,
+        rotationDegrees: Float = ThemeAsset.defaultRotationDegrees
     ) {
         self.id = id
         self.storedName = storedName
@@ -36,6 +42,7 @@ struct ThemeAsset: Codable, Equatable, Identifiable {
         self.enabled = enabled
         self.probability = probability
         self.sizePercent = sizePercent
+        self.rotationDegrees = rotationDegrees
     }
 
     init(from decoder: Decoder) throws {
@@ -46,6 +53,7 @@ struct ThemeAsset: Codable, Equatable, Identifiable {
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         probability = try c.decodeIfPresent(Float.self, forKey: .probability) ?? Self.defaultProbability
         sizePercent = try c.decodeIfPresent(Float.self, forKey: .sizePercent) ?? Self.defaultSizePercent
+        rotationDegrees = try c.decodeIfPresent(Float.self, forKey: .rotationDegrees) ?? Self.defaultRotationDegrees
     }
 }
 
@@ -79,6 +87,11 @@ enum ThemeSampler {
     static func isUsable(_ id: String?, assets: [ThemeAsset]) -> Bool {
         guard let id, let asset = assets.first(where: { $0.id == id }) else { return false }
         return asset.enabled
+    }
+
+    static func rotationRadians(for id: String?, assets: [ThemeAsset]) -> Float {
+        guard let id, let asset = assets.first(where: { $0.id == id }) else { return 0 }
+        return asset.rotationDegrees * .pi / 180
     }
 }
 
@@ -204,6 +217,9 @@ enum SVGRasterizer {
             space: colorSpace,
             bitmapInfo: bitmapInfo
         ) else { return nil }
+        // AppKit images are Y-up; Metal samples UV 0,0 at the top-left.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         texture.replace(
             region: MTLRegionMake2D(0, 0, width, height),

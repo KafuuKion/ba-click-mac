@@ -48,6 +48,13 @@ struct FXSettings: Codable {
     static let triangleScaleMax: Float = 4.0
     static let defaultThemeAssets: [ThemeAsset] = []
     static let defaultRefreshRate: Int = 60
+    static let defaultShardFlickerEnabled: Bool = true
+    static let defaultTrailColorMode: String = TrailColorMode.original.rawValue
+    static let defaultTrailColor: String = ColorHex.defaultTrail
+    static let defaultTrailColorEnd: String = ColorHex.defaultTrailEnd
+    static let defaultParticleColorMode: String = ParticleColorMode.original.rawValue
+    static let defaultParticleColor: String = ColorHex.defaultParticle
+    static let defaultParticlePalette: [String] = []
 
     var diskScale: Float
     var ringScale: Float
@@ -85,6 +92,14 @@ struct FXSettings: Codable {
     var triangleScale: Float
     var themeAssets: [ThemeAsset]
     var refreshRate: Int
+    /// When false, shards fade smoothly instead of the original alpha flicker.
+    var shardFlickerEnabled: Bool
+    var trailColorMode: String
+    var trailColor: String
+    var trailColorEnd: String
+    var particleColorMode: String
+    var particleColor: String
+    var particlePalette: [String]
 
     init() {
         diskScale = Self.defaultDiskScale
@@ -116,6 +131,13 @@ struct FXSettings: Codable {
         triangleScale = Self.defaultTriangleScale
         themeAssets = Self.defaultThemeAssets
         refreshRate = Self.defaultRefreshRate
+        shardFlickerEnabled = Self.defaultShardFlickerEnabled
+        trailColorMode = Self.defaultTrailColorMode
+        trailColor = Self.defaultTrailColor
+        trailColorEnd = Self.defaultTrailColorEnd
+        particleColorMode = Self.defaultParticleColorMode
+        particleColor = Self.defaultParticleColor
+        particlePalette = Self.defaultParticlePalette
     }
 
     /// Lenient decoding: a `settings.json` may contain only the keys the user
@@ -153,6 +175,13 @@ struct FXSettings: Codable {
         triangleScale = try c.decodeIfPresent(Float.self, forKey: .triangleScale) ?? Self.defaultTriangleScale
         themeAssets = try c.decodeIfPresent([ThemeAsset].self, forKey: .themeAssets) ?? Self.defaultThemeAssets
         refreshRate = try c.decodeIfPresent(Int.self, forKey: .refreshRate) ?? Self.defaultRefreshRate
+        shardFlickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .shardFlickerEnabled) ?? Self.defaultShardFlickerEnabled
+        trailColorMode = try c.decodeIfPresent(String.self, forKey: .trailColorMode) ?? Self.defaultTrailColorMode
+        trailColor = try c.decodeIfPresent(String.self, forKey: .trailColor) ?? Self.defaultTrailColor
+        trailColorEnd = try c.decodeIfPresent(String.self, forKey: .trailColorEnd) ?? Self.defaultTrailColorEnd
+        particleColorMode = try c.decodeIfPresent(String.self, forKey: .particleColorMode) ?? Self.defaultParticleColorMode
+        particleColor = try c.decodeIfPresent(String.self, forKey: .particleColor) ?? Self.defaultParticleColor
+        particlePalette = try c.decodeIfPresent([String].self, forKey: .particlePalette) ?? Self.defaultParticlePalette
     }
 
     /// Coding keys double as the single source for the "known keys" set used by
@@ -166,6 +195,8 @@ struct FXSettings: Codable {
         case language, clickCountEnabled, clickCount, forceTopmost
         case rightClickEnabled, middleClickEnabled
         case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
+        case shardFlickerEnabled, trailColorMode, trailColor, trailColorEnd
+        case particleColorMode, particleColor, particlePalette
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

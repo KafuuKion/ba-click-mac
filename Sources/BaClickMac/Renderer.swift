@@ -233,7 +233,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 fragmentFunction: svgFragment,
                 pixelFormat: view.colorPixelFormat
             )
-            self.bloomAddPipeline = try Renderer.makeAdditivePipeline(
+            self.bloomAddPipeline = try Renderer.makeOverPipeline(
                 device: device,
                 vertexFunction: fullscreenVertex,
                 fragmentFunction: bloomAddFragment,
@@ -300,6 +300,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         particleSystem.ringScale = newSettings.ringScale
         particleSystem.shardScale = newSettings.shardScale
         particleSystem.themeAssets = newSettings.themeAssets
+        particleSystem.shardFlickerEnabled = newSettings.shardFlickerEnabled
+        particleSystem.particleColorMode = newSettings.particleColorMode
+        particleSystem.particleColorHex = newSettings.particleColor
+        particleSystem.particlePalette = newSettings.particlePalette
         syncThemeTextures()
     }
 
@@ -596,7 +600,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             let progress = Float(shard.ageMs / shard.lifetimeMs)
             guard progress >= 0, progress < 1 else { continue }
 
-            let alpha = BAEval.number(BAEffect.shards.alphaKeys, progress)
+            let alpha = EffectColoring.shardAlpha(progress: progress, flicker: settings.shardFlickerEnabled)
             guard alpha > 0.01 else { continue }
 
             let baseSize = ParticleSystem.shardDrawSize(
@@ -609,14 +613,14 @@ final class Renderer: NSObject, MTKViewDelegate {
             let size = baseSize * (useSVG ? ThemeSampler.sizeMultiplier(for: shard.themeId, assets: settings.themeAssets) : 1)
             guard size > 0.5 else { continue }
 
-            let color = BAEval.color(BAEffect.shards.colorKeys, progress)
+            let color = shard.tint ?? BAEval.color(BAEffect.shards.colorKeys, progress)
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
             if useSVG, let id = shard.themeId {
                 var batch = svgs[id] ?? []
                 appendTexturedSprite(
                     center: shard.position,
                     size: size,
-                    angle: 0,
+                    angle: ThemeSampler.rotationRadians(for: id, assets: settings.themeAssets),
                     uvMin: SIMD2(0, 0),
                     uvMax: SIMD2(1, 1),
                     color: material,
@@ -678,13 +682,6 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
 
         let halfWidth = BAEffect.trail.width * settings.trailScale * scale * 0.5
-        let materialIntensity = Renderer.trailMaterialIntensity
-        // Constant trail color: game tail stays the same blue, only gets
-        // thinner. Use the bright head color everywhere instead of the tail-fade.
-        let trailColor = Renderer.linearEnergy(
-            BAEval.color(BAEffect.trail.gradient, 0.98),
-            intensity: materialIntensity
-        )
 
         for i in 1..<points.count {
             let from = points[i - 1]
@@ -716,11 +713,12 @@ final class Renderer: NSObject, MTKViewDelegate {
             let fromRight = from.position - fromOffset
             let toLeft = to.position + toOffset
             let toRight = to.position - toOffset
-            // Color and opacity stay constant along the trail.
-            let v0 = TexturedVertex(position: fromLeft, uv: SIMD2(uFrom, 1), color: trailColor, particleAlpha: 1, coverageFactor: 1)
-            let v1 = TexturedVertex(position: toLeft, uv: SIMD2(uTo, 1), color: trailColor, particleAlpha: 1, coverageFactor: 1)
-            let v2 = TexturedVertex(position: toRight, uv: SIMD2(uTo, 0), color: trailColor, particleAlpha: 1, coverageFactor: 1)
-            let v3 = TexturedVertex(position: fromRight, uv: SIMD2(uFrom, 0), color: trailColor, particleAlpha: 1, coverageFactor: 1)
+            let fromColor = trailMaterial(age01: Float(fromAge))
+            let toColor = trailMaterial(age01: Float(toAge))
+            let v0 = TexturedVertex(position: fromLeft, uv: SIMD2(uFrom, 1), color: fromColor, particleAlpha: 1, coverageFactor: 1)
+            let v1 = TexturedVertex(position: toLeft, uv: SIMD2(uTo, 1), color: toColor, particleAlpha: 1, coverageFactor: 1)
+            let v2 = TexturedVertex(position: toRight, uv: SIMD2(uTo, 0), color: toColor, particleAlpha: 1, coverageFactor: 1)
+            let v3 = TexturedVertex(position: fromRight, uv: SIMD2(uFrom, 0), color: fromColor, particleAlpha: 1, coverageFactor: 1)
             vertices.append(contentsOf: [v0, v1, v2, v0, v2, v3])
         }
 
@@ -756,10 +754,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         let progress = distances[index] / totalLength
         let u = 1 - progress
-        let color = Renderer.linearEnergy(
-            BAEval.color(BAEffect.trail.gradient, 0.98),
-            intensity: Renderer.trailMaterialIntensity
-        )
+        let color = trailMaterial(age01: Float(age))
 
         let c0 = TexturedVertex(position: left, uv: SIMD2(u, 1), color: color, particleAlpha: 1, coverageFactor: 1)
         let c1 = TexturedVertex(position: tip, uv: SIMD2(u, 0.5), color: color, particleAlpha: 1, coverageFactor: 1)
@@ -1026,30 +1021,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    /// Pipeline that adds bloom light on top of the existing frame without
-    /// changing the window alpha. RGB is additive; alpha keeps the sharp core
-    /// so WindowServer does not src-over a dark halo onto light desktops.
-    private static func makeAdditivePipeline(
-        device: MTLDevice,
-        vertexFunction: MTLFunction,
-        fragmentFunction: MTLFunction,
-        pixelFormat: MTLPixelFormat
-    ) throws -> MTLRenderPipelineState {
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = vertexFunction
-        descriptor.fragmentFunction = fragmentFunction
-        descriptor.colorAttachments[0].pixelFormat = pixelFormat
-
-        let attachment = descriptor.colorAttachments[0]!
-        attachment.isBlendingEnabled = true
-        attachment.rgbBlendOperation = .add
-        attachment.alphaBlendOperation = .add
-        attachment.sourceRGBBlendFactor = .one
-        attachment.destinationRGBBlendFactor = .one
-        attachment.sourceAlphaBlendFactor = .zero
-        attachment.destinationAlphaBlendFactor = .one
-
-        return try device.makeRenderPipelineState(descriptor: descriptor)
+    private func trailMaterial(age01: Float) -> SIMD3<Float> {
+        let original = BAEval.color(BAEffect.trail.gradient, 0.98)
+        let bytes = EffectColoring.trailColor(
+            mode: settings.trailColorMode,
+            headHex: settings.trailColor,
+            tailHex: settings.trailColorEnd,
+            original: original,
+            t: age01
+        )
+        return Renderer.linearEnergy(bytes, intensity: Renderer.trailMaterialIntensity)
     }
 
     private static func loadTexture(

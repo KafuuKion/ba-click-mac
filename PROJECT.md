@@ -44,11 +44,11 @@
   - 隐藏期间不接收点击，恢复后不会集中回放。
   - Snipaste 窗口识别：叠层常驻 layer 103，Snipaste 的检测器会跳过 layer >= 103 的窗口。已验证它能选中下方的 OpenCode 窗口。
 - 已知取舍：layer 103 高于菜单栏和 Dock，特效会显示在它们之上。临时升层经实测不可行，因为 Snipaste 会缓存 Snipper 打开时的窗口列表。用户已确认接受常驻103。
-- 第3项（配色）和第4项拖尾长度仍未做，列为当前待办，见`docs/progress.md`。第4项超高采样率不实现，调研见`docs/research.md`第4节。
-- 2026-12-07追加第5至8项：默认决策见`docs/requirements.md` D9。第5、6、7、8项均已实现，视觉确认见`docs/progress.md`待本机操作清单。
-- 测试：`./test.sh` 556项通过，0失败；`./build.sh`通过。`./build-app.sh`本轮未再跑（不启动GUI）。
+- 第3项配色已在`1.3.0`做完。第4项拖尾长度仍待办。第4项超高采样率不实现，调研见`docs/research.md`第4节。
+- 2026-12-07追加第5至8项已实现。验收：第3、4、5项下限和第7项大小、Snipaste区域截图通过；系统窗口截图和白底可见性失败，已在`1.3.0`修。
+- 测试：`./test.sh` 688项通过。当前版本`1.3.0`。
 - 用户已确认接受常驻103。
-- 待用户许可后集中做的本机操作见`docs/progress.md`开头清单，包括系统窗口截图、Snipaste区域截图、第5至8项视觉确认。
+- 待再测事项见`docs/progress.md`开头清单。
 - Snipaste热键守护和调色板不属于本fork，只留在本机`snipaste/`（gitignore）。已用filter从历史删除`snipaste/`并force push到origin/main。BA Click对Snipaste检测器/layer 103的调研和实现仍保留。
 - 第1、2项及后续文档已推送到fork的`origin/main`。不向`upstream`推送，是否发PR另行决定。
-- 版本规则（2026-12-07）：一组新功能加`.1`，bug修复和版本内迭代加`.0.1`。已回溯为`1.1.0`（第1、2项）、`1.1.1`（截图修复迭代）、当前`1.2.0`（第5至8项）。写入点是`build.sh`的`VERSION`与`AppInfo.fallbackVersion`。
+- 版本规则（2026-12-07）：一组新功能加`.1`，bug修复和版本内迭代加`.0.1`。当前`1.3.0`。写入点是`build.sh`的`VERSION`与`AppInfo.fallbackVersion`。
