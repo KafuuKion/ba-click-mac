@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var overlays: [Overlay] = []
+    private var overlayScreenFrames: [NSRect] = []
+    private var housekeepingTickCount = 0
     // Primary overlay (overlays[0]) — the display link's view, the HUD's
     // superview and the settings/debug surface.
     private var window: NSWindow?
@@ -85,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var lastHUDCounters = HUDCounters()
     private var lastOverlayDrawTime: TimeInterval = 0
+    private var lastSampledMouseLocation: NSPoint?
     /// True while any drawable still shows content that the simulation has
     /// already dropped (effects disabled/cleared, particles expired during
     /// skipped ticks): one final blank repaint is required, or the last
@@ -137,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         overlays = makeOverlays(device: device)
+        overlayScreenFrames = overlays.map(\.screenFrame)
         guard let primaryOverlay = overlays.first else {
             bail("Failed to initialize overlay windows")
         }
@@ -217,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.refreshListedAppBlock()
         }
 
+        lastSampledMouseLocation = NSEvent.mouseLocation
         startRenderTimer()
 
         // Some macOS Spaces switches demote or hide the overlay window even
@@ -289,11 +294,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.statusLabel = label
         }
         let timer = Timer(timeInterval: Self.housekeepingInterval, repeats: true) { [weak self] _ in
-            self?.updateStatus()
-            self?.updateFullscreenState()
-            self?.refreshListedAppBlock()
-            self?.checkStall()
+            guard let self else { return }
+            self.updateStatus()
+            self.updateFullscreenState()
+            self.housekeepingTickCount += 1
+            if self.housekeepingTickCount % 10 == 0 {
+                self.refreshListedAppBlock()
+            }
+            self.checkStall()
         }
+        timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         self.statusTimer = timer
         updateStatus()
@@ -443,8 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Route a global point to the overlay whose display contains it (the
     /// nearest display when the point falls into a gap between frames).
     private func overlay(containing point: NSPoint) -> (overlay: Overlay, localPoint: SIMD2<Float>)? {
-        let frames = overlays.map(\.screenFrame)
-        guard let index = ScreenGeometry.frameIndex(for: point, in: frames) else { return nil }
+        guard let index = ScreenGeometry.frameIndex(for: point, in: overlayScreenFrames) else { return nil }
         let overlay = overlays[index]
         return (overlay, ScreenGeometry.shared.convert(point, in: overlay.screenFrame))
     }
@@ -473,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !overlays.isEmpty else { return }
         if hidden {
             stopRenderTimer()
+            lastSampledMouseLocation = nil
             // Clicks made while the UI is up belong to the UI, not the effect.
             // Drop everything queued so nothing replays on restore.
             screenDirty = true
@@ -499,6 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.window.alphaValue = 1
         }
         updateOverlayGeometry()
+        lastSampledMouseLocation = NSEvent.mouseLocation
         startRenderTimer()
         for overlay in overlays {
             overlay.window.orderFrontRegardless()
@@ -516,6 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let label = statusLabel
         overlays.forEach { $0.window.orderOut(nil) }
         overlays = screens.compactMap { makeOverlay(device: device, screen: $0) }
+        overlayScreenFrames = overlays.map(\.screenFrame)
         guard let primaryOverlay = overlays.first else { return }
         window = primaryOverlay.window
         overlayView = primaryOverlay.view
@@ -550,6 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.view.frame = NSRect(origin: .zero, size: frame.size)
             overlay.view.bounds = NSRect(origin: .zero, size: frame.size)
         }
+        overlayScreenFrames = overlays.map(\.screenFrame)
         if let first = overlays.first {
             statusLabel?.frame.origin.y = first.screenFrame.height - 50
         }
@@ -570,9 +583,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard now - lastRenderTickTime > Self.stallThreshold else { return }
         // The display link stopped delivering: rebuild it and force a frame.
         stopRenderTimer()
+        lastSampledMouseLocation = NSEvent.mouseLocation
         startRenderTimer()
         overlays.forEach {
-            if $0.renderer.particleSystem.hasActiveParticles(),
+            if $0.renderer.particleSystem.hasVisibleContent(),
                !$0.renderer.isFrameInFlight {
                 $0.view.draw()
             }
@@ -607,17 +621,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applySettingsToRenderers()
         syncRenderTimer()
         if !effectsAllowed {
+            lastSampledMouseLocation = nil
             overlays.forEach { $0.renderer.particleSystem.clear() }
         }
     }
 
     private func listedAppsAreRunning() -> Bool {
-        DisabledAppMatcher.isBlocked(
-            listed: store.model.disabledApps,
-            running: NSWorkspace.shared.runningApplications.map {
-                (bundleIdentifier: $0.bundleIdentifier, path: $0.bundleURL?.path)
+        let listed = store.model.disabledApps
+        guard !listed.isEmpty else { return false }
+        var listedPaths: [String] = []
+        for item in listed {
+            if !item.bundleIdentifier.isEmpty,
+               !NSRunningApplication.runningApplications(withBundleIdentifier: item.bundleIdentifier).isEmpty {
+                return true
             }
-        )
+            if !item.path.isEmpty {
+                listedPaths.append(item.path)
+            }
+        }
+        guard !listedPaths.isEmpty else { return false }
+        for app in NSWorkspace.shared.runningApplications {
+            guard let path = app.bundleURL?.path else { continue }
+            if listedPaths.contains(path) {
+                return true
+            }
+        }
+        return false
     }
 
     private func refreshListedAppBlock() {
@@ -683,11 +712,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // "always visible" is off.
             let dragging = (NSEvent.pressedMouseButtons & 0b111) != 0
             if store.model.trailAlwaysVisible || dragging {
-                // The trail point belongs to the display the cursor is on.
                 let point = NSEvent.mouseLocation
-                if let routed = overlay(containing: point) {
-                    routed.overlay.renderer.particleSystem.addTrailPoint(at: routed.localPoint)
+                if point != lastSampledMouseLocation {
+                    lastSampledMouseLocation = point
+                    // The trail point belongs to the display the cursor is on.
+                    if let routed = overlay(containing: point) {
+                        routed.overlay.renderer.particleSystem.addTrailPoint(at: routed.localPoint)
+                    }
                 }
+            } else {
+                lastSampledMouseLocation = nil
             }
         }
         // Skipped draws only delay the repaint; the accumulated trail points
@@ -699,7 +733,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var drewContent = false
         if drawNow {
             for overlay in overlays {
-                guard overlay.renderer.particleSystem.hasActiveParticles() else {
+                let ps = overlay.renderer.particleSystem
+                guard ps.hasActiveParticles() else {
+                    hudEmptySkips += 1
+                    continue
+                }
+                guard ps.hasVisibleContent() else {
+                    ps.update(now: now)
                     hudEmptySkips += 1
                     continue
                 }
@@ -746,7 +786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.renderer.refreshBloomResolution()
         }
         // Nothing left on any screen -> stop until the next interaction.
-        if !overlays.contains(where: { $0.renderer.particleSystem.hasActiveParticles() }) {
+        if !screenDirty, !overlays.contains(where: { $0.renderer.particleSystem.hasActiveParticles() }) {
             stopRenderTimer()
         }
     }
@@ -780,6 +820,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if fullscreen {
             fullscreenHidden = true
             stopRenderTimer()
+            lastSampledMouseLocation = nil
             // Drop queued clicks/trails: they were made while the effect was
             // intentionally invisible and must not replay on the way out.
             screenDirty = true
@@ -791,7 +832,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // The screenshot UI still owns the window stack; restore when it
             // exits via setOverlaysHiddenForScreenshotUI(false).
             guard !screenshotUIMonitor.isActive else { return }
-            startRenderTimer()
+            lastSampledMouseLocation = NSEvent.mouseLocation
+        startRenderTimer()
             overlays.forEach {
                 $0.window.alphaValue = 1
                 $0.window.level = Self.overlayWindowLevel

@@ -52,9 +52,12 @@ func testParticleSystem() {
     ps.setViewportHeight(1080) // scale = 1
 
     expect(!ps.hasActiveParticles(), "empty system inactive")
+    expect(!ps.hasVisibleContent(), "empty system has no visible content")
 
     ps.addClick(at: SIMD2(100, 100))
     expect(ps.bursts.isEmpty, "click not processed until update")
+    expect(ps.hasActiveParticles(), "queued click keeps system active before update")
+    expect(ps.hasVisibleContent(), "queued click counts as visible content before update")
     ps.update(now: 1000.0) // now is in seconds (CACurrentMediaTime style)
     expect(ps.bursts.count == 1, "click processed on update")
     expect(ps.bursts[0].ageMs == 0, "burst starts at age 0")
@@ -106,7 +109,10 @@ func testParticleSystem() {
     ps2.addTrailPoint(at: SIMD2(0, 0))
     ps2.addTrailPoint(at: SIMD2(0, 0))
     expect(ps2.trail.count == 1, "identical trail points deduped")
+    expect(ps2.hasActiveParticles(), "single trail point keeps system active until expiry")
+    expect(!ps2.hasVisibleContent(), "single trail point emits no ribbon vertices")
     ps2.addTrailPoint(at: SIMD2(0, 100))
+    expect(ps2.hasVisibleContent(), "two+ trail points have visible content")
     let filled = 1 + ParticleSystem.trailFillCount(distance: 100, minDistance: minTrail)
     expect(ps2.trail.count == filled, "fast jump fills intermediate trail points")
     expect(approx(ps2.trail.last!.position.y, 100), "fill ends at the new sample")
@@ -453,10 +459,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.7.8", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 7, 8], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.7.7") == 1, "1.7.8 is after 1.7.7")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.7.8 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.7.9", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 7, 9], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.7.8") == 1, "1.7.9 is after 1.7.8")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.7.9 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -856,6 +862,48 @@ func testScreenshotUIMonitor() {
     ) {
         expect(!ScreenshotUIMonitor.isScreenshotHotkey(plain), "screenshot UI: ⌘4 alone is not a capture hotkey")
     }
+
+    var bundleLookups = 0
+    expect(
+        !ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [
+                window(pid: 500, layer: 24, owner: "Finder"),
+                window(pid: 501, layer: 1499, onscreen: false, owner: "Other"),
+                window(pid: 502, layer: 1499, alpha: 0, owner: "Other")
+            ],
+            uiProcessRunning: true,
+            bundleIDForPID: { _ in
+                bundleLookups += 1
+                return nil
+            }
+        ),
+        "screenshot UI: filtered low-layer/offscreen/alpha-0 windows skip bundle lookup"
+    )
+    expect(bundleLookups == 0, "screenshot UI: 0 bundle lookups for filtered windows")
+
+    var nameMatchedLookups = 0
+    expect(
+        ScreenshotUIMonitor.isScreenshotUIActive(
+            in: [
+                window(pid: 600, layer: 100, owner: "screencaptureui"),
+                window(pid: 601, layer: 100, owner: "屏幕快照")
+            ],
+            uiProcessRunning: true,
+            bundleIDForPID: { _ in
+                nameMatchedLookups += 1
+                return nil
+            }
+        ),
+        "screenshot UI: name-matched capture windows are active"
+    )
+    expect(nameMatchedLookups == 0, "screenshot UI: 0 bundle lookups for name-matched capture windows")
+
+    let procNames = ScreenshotUIMonitor.runningProcessNames()
+    expect(!procNames.isEmpty, "screenshot UI: sysctl runningProcessNames returns processes")
+    expect(
+        procNames.contains(ProcessInfo.processInfo.processName),
+        "screenshot UI: sysctl runningProcessNames includes current process"
+    )
 }
 
 // MARK: - Up-to-date label formatting (pure)

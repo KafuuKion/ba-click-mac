@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Keep in sync with AppInfo.fallbackVersion. Feature group +0.1; bugfix / in-version iteration +0.0.1.
-VERSION="${BA_CLICK_VERSION:-1.7.8}"
+VERSION="${BA_CLICK_VERSION:-1.7.9}"
 SIGN_IDENTITY="${BA_CLICK_SIGN_IDENTITY:-BA Click Mac Signing}"
 # macOS 14 is the floor: the primary render driver is a CADisplayLink
 # (the macOS 13 Timer fallback stays in the code but is no longer a target).
@@ -66,6 +66,7 @@ case "$MODE" in
     mkdir -p .build/Resources
     cp Resources/* .build/Resources/
     swiftc \
+      -O \
       -module-cache-path .build/module-cache \
       -o .build/ba-click-mac \
       Sources/BaClickMac/*.swift \
@@ -80,6 +81,7 @@ case "$MODE" in
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp Resources/* "$APP/Contents/Resources/"
     swiftc \
+      -O \
       -module-cache-path .build/module-cache \
       -o "$APP/Contents/MacOS/BaClickMac" \
       Sources/BaClickMac/*.swift \
@@ -127,6 +129,7 @@ case "$MODE" in
       cp Resources/* "$APP/Contents/Resources/"
       echo "⚙️  Building $ARCH ($TRIPLE-apple-macos$DEPLOY_TARGET)..."
       swiftc \
+        -O \
         -target "$TRIPLE-apple-macos$DEPLOY_TARGET" \
         -module-cache-path ".build/module-cache-$ARCH" \
         -o "$APP/Contents/MacOS/BaClickMac" \

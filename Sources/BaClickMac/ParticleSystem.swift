@@ -259,7 +259,13 @@ final class ParticleSystem {
     }
 
     func hasActiveParticles() -> Bool {
-        !bursts.isEmpty || !shards.isEmpty || !trail.isEmpty
+        !bursts.isEmpty || !shards.isEmpty || !trail.isEmpty || !pendingClicks.isEmpty
+    }
+
+    /// True when at least one drawable primitive will be emitted (a 1-point
+    /// trail ribbon emits 0 vertices and must not force blank Metal presents).
+    func hasVisibleContent() -> Bool {
+        !bursts.isEmpty || !shards.isEmpty || !pendingClicks.isEmpty || trail.count >= 2
     }
 
     /// Immediately drop every particle/trail/queued click (used when the

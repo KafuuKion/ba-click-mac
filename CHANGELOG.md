@@ -6,6 +6,16 @@ All notable changes to **BA Click** — the native macOS (Swift + Metal) version
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-12-08
+
+1.7.8的版本内性能修复：显著降低静置和绘制时的 CPU 占用，不降低采样率、不改变视觉效果。
+
+### Performance / 优化
+- **ScreenshotUIMonitor**：将 50 Hz 全进程 `proc_listpids` + ~800 次 `proc_name` 系统调用、`NSRunningApplication.runningApplications(withBundleIdentifier:)`、`CGWindowListCopyWindowInfo` 全量字典桥接和逐窗口 LaunchServices XPC，改为复用缓冲区的单次 `sysctl(KERN_PROC_ALL)` 扫描与自适应轮询（静置 20 Hz、快捷键/截图 UI 出现时切回 50 Hz）；无截图进程/热键时直接跳过 WindowServer 与 LaunchServices 查询；`isScreenshotUIActive` 先过滤可见性与层级（`layer > 24`）及进程名再按 PID 查询并缓存 `bundleIdentifier`。
+- **禁用列表检查**：`AppDelegate.listedAppsAreRunning()` 在禁用列表为空时立即返回 `false`，不再每 0.5 秒同步枚举并映射全部运行中应用的 `bundleIdentifier`；有列表时先按 bundle ID 精确查询；`statusTimer` 仅每 5 秒作一次兜底检查（仍保留应用启动/退出通知的即时刷新）。
+- **编译器优化与渲染路径复用**：`build.sh` 全构建模式启用 `swiftc -O`；`Renderer` 预解析颜色配置与 SVG 主题元数据、复用每帧顶点/拖尾切片缓冲与 2 槽 Metal 顶点暂存缓冲、减少环与精灵顶点构建的临时数组和重复三角函数计算，bloom 离屏纹理改用 `.private` 存储；`AppDelegate` 缓存屏幕坐标数组，避免每 tick 分配。
+- **静置空帧循环消除**：开启「始终显示鼠标拖尾」且鼠标静止时，不再在单点过期后反复重种并每秒提交 60 次空白 Metal 帧；单点拖尾不触发无效绘制，`CADisplayLink` 在静止后彻底停转。
+
 ## [1.7.8] - 2026-12-07
 
 1.7.7的版本内修复：标题栏保留整窗玻璃，内容从红绿灯下方开始排；数值改成系统TextField；设置面板支持⌘W关闭；急弯拖尾斜接限位。

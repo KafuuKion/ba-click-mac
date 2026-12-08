@@ -154,11 +154,75 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// `refreshBloomResolution()`.
     var bloomResolutionScale: CGFloat = 0.5
 
+    private struct ColorCache {
+        var trailMode: TrailColorMode = .original
+        var trailIsSampled = false
+        var trailIsRandomHue = false
+        var trailStart = SIMD3<Float>(repeating: 255)
+        var trailEnd = SIMD3<Float>(repeating: 255)
+
+        var glowMode: TrailColorMode = .original
+        var glowIsSampled = false
+        var glowIsRandomHue = false
+        var glowStart = SIMD3<Float>(repeating: 255)
+        var glowEnd = SIMD3<Float>(repeating: 255)
+
+        var diskMode: TrailColorMode = .original
+        var diskIsSampled = false
+        var diskStart = SIMD3<Float>(repeating: 255)
+        var diskEnd = SIMD3<Float>(repeating: 255)
+
+        var ringMode: TrailColorMode = .original
+        var ringIsSampled = false
+        var ringStart = SIMD3<Float>(repeating: 255)
+        var ringEnd = SIMD3<Float>(repeating: 255)
+
+        var particleIsGradient = false
+        var particleStart = SIMD3<Float>(repeating: 255)
+        var particleEnd = SIMD3<Float>(repeating: 255)
+
+        let originalTrailBytes: SIMD3<Float> = BAEval.color(BAEffect.trail.gradient, 0.98)
+        var bloomInner: SIMD3<Float> = EffectColoring.originalBloomInner
+        var bloomOuter: SIMD3<Float> = EffectColoring.originalBloomInner
+        var bloomTintMix: Float = EffectColoring.bloomMix
+    }
+
+    private struct CachedThemeAsset {
+        let texture: MTLTexture
+        let sizeMultiplier: Float
+        let rotationRadians: Float
+    }
+
     private let circleTexture: MTLTexture
     private let ringTexture: MTLTexture
     private let triangleTexture: MTLTexture
     private let trailTexture: MTLTexture
     private var themeTextures: [String: MTLTexture] = [:]
+    private var usableThemeLookup: [String: CachedThemeAsset] = [:]
+    private var colorCache = ColorCache()
+
+    // Reusable per-frame scratch arrays to avoid heap allocations in draw(in:).
+    private var diskVertices: [TexturedVertex] = []
+    private var ringVertices: [RingVertex] = []
+    private var triangleVertices: [TexturedVertex] = []
+    private var svgVertices: [String: [TexturedVertex]] = [:]
+    private var trailVertices: [TexturedVertex] = []
+    private var sceneDiskVertices: [TexturedVertex] = []
+    private var sceneRingVertices: [RingVertex] = []
+    private var sceneTrailVertices: [TexturedVertex] = []
+    private var trailDistances: [Float] = []
+    private var trailLengths: [Float] = []
+    private var trailTangents: [SIMD2<Float>?] = []
+    private var trailFades: [Float] = []
+    private var trailColors: [SIMD3<Float>] = []
+    private var trailOffsets: [SIMD2<Float>] = []
+    private var trailSlices: [TrailSlice] = []
+    private var ringCosSin: [(Float, Float)] = []
+
+    // 2-slot reusable Metal vertex staging buffers for draws > 4096 bytes.
+    private var stagingBuffers: [MTLBuffer?] = [nil, nil]
+    private var stagingSlot = 0
+    private var stagingOffset = 0
 
     private var hdrSceneTexture: MTLTexture?
     private var bloomDownTextures: [MTLTexture] = []
@@ -326,6 +390,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         view.delegate = self
         currentView = view
         updateProjection(view: view)
+        refreshColorCache()
         syncParticleSettings()
         syncThemeTextures()
     }
@@ -357,8 +422,48 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
         settings = newSettings
+        refreshColorCache()
         syncParticleSettings()
         syncThemeTextures()
+    }
+
+    private func refreshColorCache() {
+        var cache = ColorCache()
+        cache.trailMode = TrailColorMode(rawValue: settings.trailColorMode) ?? .original
+        cache.trailIsSampled = EffectColoring.isSampledMode(settings.trailColorMode)
+        cache.trailIsRandomHue = EffectColoring.isRandomHueMode(settings.trailColorMode)
+        cache.trailStart = ColorHex.bytes255(settings.trailColor)
+        cache.trailEnd = ColorHex.bytes255(settings.trailColorEnd)
+
+        cache.glowMode = TrailColorMode(rawValue: settings.glowColorMode) ?? .original
+        cache.glowIsSampled = EffectColoring.isSampledMode(settings.glowColorMode)
+        cache.glowIsRandomHue = EffectColoring.isRandomHueMode(settings.glowColorMode)
+        cache.glowStart = ColorHex.bytes255(settings.glowColor)
+        cache.glowEnd = ColorHex.bytes255(settings.glowColorEnd)
+
+        cache.diskMode = TrailColorMode(rawValue: settings.diskColorMode) ?? .original
+        cache.diskIsSampled = EffectColoring.isSampledMode(settings.diskColorMode)
+        cache.diskStart = ColorHex.bytes255(settings.diskColor)
+        cache.diskEnd = ColorHex.bytes255(settings.diskColorEnd)
+
+        cache.ringMode = TrailColorMode(rawValue: settings.ringColorMode) ?? .original
+        cache.ringIsSampled = EffectColoring.isSampledMode(settings.ringColorMode)
+        cache.ringStart = ColorHex.bytes255(settings.ringColor)
+        cache.ringEnd = ColorHex.bytes255(settings.ringColorEnd)
+
+        cache.particleIsGradient = settings.particleColorMode == ParticleColorMode.gradient.rawValue
+        cache.particleStart = ColorHex.bytes255(settings.particleColor)
+        cache.particleEnd = ColorHex.bytes255(settings.particleColorEnd)
+
+        let tints = EffectColoring.bloomTints(
+            mode: settings.glowColorMode,
+            startHex: settings.glowColor,
+            endHex: settings.glowColorEnd
+        )
+        cache.bloomInner = tints.inner
+        cache.bloomOuter = tints.outer
+        cache.bloomTintMix = EffectColoring.bloomTintMix(mode: settings.glowColorMode)
+        colorCache = cache
     }
 
     private func syncParticleSettings() {
@@ -400,27 +505,31 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         particleSystem.update(now: now)
 
-        var diskVertices: [TexturedVertex] = []
-        var ringVertices: [RingVertex] = []
-        var triangleVertices: [TexturedVertex] = []
-        var svgVertices: [String: [TexturedVertex]] = [:]
-        var trailVertices: [TexturedVertex] = []
-        var sceneDiskVertices: [TexturedVertex] = []
-        var sceneRingVertices: [RingVertex] = []
-        var sceneTrailVertices: [TexturedVertex] = []
+        stagingSlot = (stagingSlot + 1) & 1
+        stagingOffset = 0
+
+        diskVertices.removeAll(keepingCapacity: true)
+        ringVertices.removeAll(keepingCapacity: true)
+        triangleVertices.removeAll(keepingCapacity: true)
+        if !svgVertices.isEmpty {
+            for key in Array(svgVertices.keys) {
+                svgVertices[key]?.removeAll(keepingCapacity: true)
+            }
+        }
+        trailVertices.removeAll(keepingCapacity: true)
 
         appendDisks(to: &diskVertices, colorSource: .part)
         appendRings(to: &ringVertices, colorSource: .part)
         appendShards(triangles: &triangleVertices, svgs: &svgVertices)
         appendTrail(to: &trailVertices, now: now, source: .trail)
-        if EffectColoring.isSampledMode(settings.glowColorMode) {
+        let sampledGlow = colorCache.glowIsSampled
+        if sampledGlow {
+            sceneDiskVertices.removeAll(keepingCapacity: true)
+            sceneRingVertices.removeAll(keepingCapacity: true)
+            sceneTrailVertices.removeAll(keepingCapacity: true)
             appendDisks(to: &sceneDiskVertices, colorSource: .glow)
             appendRings(to: &sceneRingVertices, colorSource: .glow)
             appendTrail(to: &sceneTrailVertices, now: now, source: .glow)
-        } else {
-            sceneDiskVertices = diskVertices
-            sceneRingVertices = ringVertices
-            sceneTrailVertices = trailVertices
         }
 
         guard let commandBuffer = commandQueue.makeCommandBuffer() else {
@@ -444,10 +553,10 @@ final class Renderer: NSObject, MTKViewDelegate {
             scenePass.colorAttachments[0].storeAction = .store
             if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: scenePass) {
                 drawParticles(
-                    disk: sceneDiskVertices,
-                    ring: sceneRingVertices,
+                    disk: sampledGlow ? sceneDiskVertices : diskVertices,
+                    ring: sampledGlow ? sceneRingVertices : ringVertices,
                     triangle: [],
-                    trail: sceneTrailVertices,
+                    trail: sampledGlow ? sceneTrailVertices : trailVertices,
                     encoder: encoder,
                     sceneTarget: true
                 )
@@ -517,22 +626,18 @@ final class Renderer: NSObject, MTKViewDelegate {
             var falloff = settings.bloomFalloff
             encoder.setFragmentBytes(&falloff, length: MemoryLayout<Float>.size, index: 2)
             let tints: (inner: SIMD3<Float>, outer: SIMD3<Float>)
-            if EffectColoring.isSampledMode(settings.glowColorMode),
+            if colorCache.glowIsSampled,
                let glowTint = particleSystem.glowTint {
                 let n = glowTint / 255
                 tints = (n, n)
             } else {
-                tints = EffectColoring.bloomTints(
-                    mode: settings.glowColorMode,
-                    startHex: settings.glowColor,
-                    endHex: settings.glowColorEnd
-                )
+                tints = (colorCache.bloomInner, colorCache.bloomOuter)
             }
             var bloomInner = SIMD4<Float>(tints.inner.x, tints.inner.y, tints.inner.z, 0)
             var bloomOuter = SIMD4<Float>(tints.outer.x, tints.outer.y, tints.outer.z, 0)
             encoder.setFragmentBytes(&bloomInner, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
             encoder.setFragmentBytes(&bloomOuter, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
-            var bloomTintMix = EffectColoring.bloomTintMix(mode: settings.glowColorMode)
+            var bloomTintMix = colorCache.bloomTintMix
             encoder.setFragmentBytes(&bloomTintMix, length: MemoryLayout<Float>.size, index: 5)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
@@ -646,7 +751,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         drawTextured(vertices: triangle, texture: triangleTexture, pipeline: trianglePipeline, encoder: encoder)
         if !sceneTarget {
             for (id, vertices) in svg {
-                guard let texture = themeTextures[id], !vertices.isEmpty else { continue }
+                guard !vertices.isEmpty, let texture = usableThemeLookup[id]?.texture ?? themeTextures[id] else { continue }
                 drawTextured(vertices: vertices, texture: texture, pipeline: svgPipeline, encoder: encoder)
             }
         }
@@ -679,13 +784,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             let color: SIMD3<Float>
             if colorSource == .glow, let tint = burst.glowTint {
                 color = tint
-            } else if EffectColoring.isSampledMode(settings.diskColorMode), let tint = burst.diskTint {
+            } else if colorCache.diskIsSampled, let tint = burst.diskTint {
                 color = tint
             } else {
-                color = EffectColoring.partColor(
-                    mode: settings.diskColorMode,
-                    startHex: settings.diskColor,
-                    endHex: settings.diskColorEnd,
+                color = Renderer.cachedPartColor(
+                    mode: colorCache.diskMode,
+                    start: colorCache.diskStart,
+                    end: colorCache.diskEnd,
                     original: original,
                     t: progress
                 )
@@ -717,13 +822,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             let color: SIMD3<Float>
             if colorSource == .glow, let tint = burst.glowTint {
                 color = tint
-            } else if EffectColoring.isSampledMode(settings.ringColorMode), let tint = burst.ringTint {
+            } else if colorCache.ringIsSampled, let tint = burst.ringTint {
                 color = tint
             } else {
-                color = EffectColoring.partColor(
-                    mode: settings.ringColorMode,
-                    startHex: settings.ringColor,
-                    endHex: settings.ringColorEnd,
+                color = Renderer.cachedPartColor(
+                    mode: colorCache.ringMode,
+                    start: colorCache.ringStart,
+                    end: colorCache.ringEnd,
                     original: original,
                     t: progress
                 )
@@ -768,18 +873,17 @@ final class Renderer: NSObject, MTKViewDelegate {
                 progress: progress,
                 triangleScale: settings.triangleScale
             )
-            let useSVG = ThemeSampler.isUsable(shard.themeId, assets: settings.themeAssets)
-                && shard.themeId.flatMap({ themeTextures[$0] }) != nil
-            let size = baseSize * (useSVG ? ThemeSampler.sizeMultiplier(for: shard.themeId, assets: settings.themeAssets) : 1)
+            let cachedTheme = shard.themeId.flatMap { usableThemeLookup[$0] }
+            let size = baseSize * (cachedTheme?.sizeMultiplier ?? 1)
             guard size > 0.5 else { continue }
 
             let original = BAEval.color(BAEffect.shards.colorKeys, progress)
             let color: SIMD3<Float>
-            if settings.particleColorMode == ParticleColorMode.gradient.rawValue {
-                color = EffectColoring.partColor(
-                    mode: TrailColorMode.gradient.rawValue,
-                    startHex: settings.particleColor,
-                    endHex: settings.particleColorEnd,
+            if colorCache.particleIsGradient {
+                color = Renderer.cachedPartColor(
+                    mode: .gradient,
+                    start: colorCache.particleStart,
+                    end: colorCache.particleEnd,
                     original: original,
                     t: Float(progress)
                 )
@@ -787,20 +891,18 @@ final class Renderer: NSObject, MTKViewDelegate {
                 color = shard.tint ?? original
             }
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
-            if useSVG, let id = shard.themeId {
-                var batch = svgs[id] ?? []
+            if let cachedTheme, let id = shard.themeId {
                 appendTexturedSprite(
                     center: shard.position,
                     size: size,
-                    angle: ThemeSampler.rotationRadians(for: id, assets: settings.themeAssets),
+                    angle: cachedTheme.rotationRadians,
                     uvMin: SIMD2(0, 0),
                     uvMax: SIMD2(1, 1),
                     color: material,
                     particleAlpha: alpha * settings.triangleOpacity,
                     coverageFactor: 1,
-                    to: &batch
+                    to: &svgs[id, default: []]
                 )
-                svgs[id] = batch
                 continue
             }
             // Original FX_TEX_Triangle_02_1 is a 2x1 atlas: left frame is the
@@ -827,13 +929,24 @@ final class Renderer: NSObject, MTKViewDelegate {
         for id in themeTextures.keys where !ids.contains(id) {
             themeTextures.removeValue(forKey: id)
         }
+        usableThemeLookup.removeAll(keepingCapacity: true)
         for asset in settings.themeAssets {
-            if themeTextures[asset.id] != nil { continue }
-            let url = ThemeLibrary.fileURL(for: asset)
-            if let texture = SVGRasterizer.makeTexture(device: device, url: url) {
-                themeTextures[asset.id] = texture
-            } else {
-                dlog("[theme] rasterize failed: \(asset.displayName)")
+            var texture = themeTextures[asset.id]
+            if texture == nil {
+                let url = ThemeLibrary.fileURL(for: asset)
+                if let rasterized = SVGRasterizer.makeTexture(device: device, url: url) {
+                    themeTextures[asset.id] = rasterized
+                    texture = rasterized
+                } else {
+                    dlog("[theme] rasterize failed: \(asset.displayName)")
+                }
+            }
+            if asset.enabled, let texture, usableThemeLookup[asset.id] == nil {
+                usableThemeLookup[asset.id] = CachedThemeAsset(
+                    texture: texture,
+                    sizeMultiplier: max(asset.sizePercent, 0) / 100,
+                    rotationRadians: asset.rotationDegrees * .pi / 180
+                )
             }
         }
     }
@@ -854,133 +967,129 @@ final class Renderer: NSObject, MTKViewDelegate {
         let lifetime = BAEffect.trail.lifetimeSec
         let style = trailRibbonStyle(source)
 
-        let totalLength = zip(points, points.dropFirst()).reduce(Float(0)) { acc, pair in
-            acc + simd_distance(pair.0.position, pair.1.position)
+        trailLengths.removeAll(keepingCapacity: true)
+        trailDistances.removeAll(keepingCapacity: true)
+        trailTangents.removeAll(keepingCapacity: true)
+        trailDistances.append(0)
+
+        var totalLength: Float = 0
+        for i in 1..<points.count {
+            let delta = points[i].position - points[i - 1].position
+            let len = simd_length(delta)
+            trailLengths.append(len)
+            totalLength += len
+            trailDistances.append(totalLength)
+            trailTangents.append(len > 0.0001 ? (delta / len) : nil)
         }
         guard totalLength > 0 else { return }
-
-        var distances: [Float] = [0]
-        for i in 1..<points.count {
-            distances.append(distances[i - 1] + simd_distance(points[i - 1].position, points[i].position))
-        }
+        let invTotalLength = 1 / totalLength
 
         let halfWidth = BAEffect.trail.width * settings.trailScale * scale * 0.5
-        var fades: [Float] = []
-        var colors: [SIMD3<Float>] = []
-        fades.reserveCapacity(points.count)
-        colors.reserveCapacity(points.count)
+        trailFades.removeAll(keepingCapacity: true)
+        trailColors.removeAll(keepingCapacity: true)
+        trailFades.reserveCapacity(points.count)
+        trailColors.reserveCapacity(points.count)
         for point in points {
             let age = max(0, min(1, (now - point.time) / lifetime))
-            fades.append(max(Float(1 - age), 0))
-            colors.append(trailBytes(age01: Float(age), tint: style.tintAt(point), style: style))
+            let ageF = Float(age)
+            trailFades.append(max(1 - ageF, 0))
+            let tint = source == .trail ? point.tint : point.glowTint
+            trailColors.append(trailBytes(age01: ageF, tint: tint, style: style))
         }
 
-        var offsets = [SIMD2<Float>](repeating: .zero, count: points.count)
-        for i in points.indices {
-            let incoming = i > 0
-                ? TrailRibbonGeometry.segmentTangent(from: points[i - 1].position, to: points[i].position)
-                : nil
-            let outgoing = i + 1 < points.count
-                ? TrailRibbonGeometry.segmentTangent(from: points[i].position, to: points[i + 1].position)
-                : nil
+        trailOffsets.removeAll(keepingCapacity: true)
+        trailOffsets.reserveCapacity(points.count)
+        for i in 0..<points.count {
+            let incoming = i > 0 ? trailTangents[i - 1] : nil
+            let outgoing = i + 1 < points.count ? trailTangents[i] : nil
             if let incoming, let outgoing {
-                offsets[i] = TrailRibbonGeometry.miterOffset(incoming: incoming, outgoing: outgoing)
+                trailOffsets.append(TrailRibbonGeometry.miterOffset(incoming: incoming, outgoing: outgoing))
             } else if let incoming {
-                offsets[i] = TrailRibbonGeometry.sideNormal(incoming)
+                trailOffsets.append(TrailRibbonGeometry.sideNormal(incoming))
             } else if let outgoing {
-                offsets[i] = TrailRibbonGeometry.sideNormal(outgoing)
+                trailOffsets.append(TrailRibbonGeometry.sideNormal(outgoing))
+            } else {
+                trailOffsets.append(.zero)
             }
         }
 
-        var slices: [TrailSlice] = []
+        trailSlices.removeAll(keepingCapacity: true)
         var needAnchor = true
         for i in 1..<points.count {
-            let length = simd_distance(points[i - 1].position, points[i].position)
+            let fromIdx = i - 1
+            let length = trailLengths[fromIdx]
             guard length > 0.0001 else { continue }
 
-            let hueSteps = EffectColoring.isRandomHueMode(style.mode)
-                ? EffectColoring.hueGradientSteps(colors[i - 1], colors[i])
+            let color0 = trailColors[fromIdx]
+            let color1 = trailColors[i]
+            let hueSteps = style.isRandomHue
+                ? EffectColoring.hueGradientSteps(color0, color1)
                 : 1
             let steps = TrailRibbonGeometry.sliceCount(
                 length: length,
                 hueSteps: hueSteps,
                 halfWidth: halfWidth
             )
+            let from = points[fromIdx].position
+            let to = points[i].position
+            let fade0 = trailFades[fromIdx]
+            let fade1 = trailFades[i]
+            let fadeDelta = fade1 - fade0
+            let half0 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade0, halfWidth: halfWidth)
+            let half1 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade1, halfWidth: halfWidth)
+            let left0 = from + trailOffsets[fromIdx] * half0
+            let left1 = to + trailOffsets[i] * half1
+            let leftDelta = left1 - left0
+            let right0 = from - trailOffsets[fromIdx] * half0
+            let right1 = to - trailOffsets[i] * half1
+            let rightDelta = right1 - right0
+            let tangent = trailTangents[fromIdx] ?? SIMD2(1, 0)
+            let dist0 = trailDistances[fromIdx]
+            let distDelta = trailDistances[i] - dist0
+            let hueInterpolate = hueSteps > 1
+
             let startStep = needAnchor ? 0 : 1
             for step in startStep...steps {
                 let t = Float(step) / Float(steps)
-                slices.append(
-                    trailSlice(
-                        fromIndex: i - 1,
-                        toIndex: i,
-                        t: t,
-                        points: points,
-                        distances: distances,
-                        totalLength: totalLength,
-                        fades: fades,
-                        colors: colors,
-                        offsets: offsets,
-                        halfWidth: halfWidth,
-                        hueInterpolate: hueSteps > 1
+                let left = left0 + leftDelta * t
+                let right = right0 + rightDelta * t
+                let center = (left + right) * 0.5
+                let progress = (dist0 + distDelta * t) * invTotalLength
+                let bytes = ribbonSegmentColor(from: color0, to: color1, t: t, hueInterpolate: hueInterpolate)
+                trailSlices.append(
+                    TrailSlice(
+                        left: left,
+                        right: right,
+                        center: center,
+                        tangent: tangent,
+                        color: Renderer.linearEnergy(bytes, intensity: Renderer.trailMaterialIntensity),
+                        u: 1 - progress,
+                        alpha: fade0 + fadeDelta * t
                     )
                 )
             }
             needAnchor = false
         }
-        guard slices.count >= 2 else { return }
+        guard trailSlices.count >= 2 else { return }
 
-        for s in 1..<slices.count {
-            let a = slices[s - 1]
-            let b = slices[s]
+        vertices.reserveCapacity(vertices.count + (trailSlices.count - 1) * 6 + 6)
+        for s in 1..<trailSlices.count {
+            let a = trailSlices[s - 1]
+            let b = trailSlices[s]
             let v0 = TexturedVertex(position: a.left, uv: SIMD2(a.u, 1), color: a.color, particleAlpha: a.alpha, coverageFactor: 1)
             let v1 = TexturedVertex(position: b.left, uv: SIMD2(b.u, 1), color: b.color, particleAlpha: b.alpha, coverageFactor: 1)
             let v2 = TexturedVertex(position: b.right, uv: SIMD2(b.u, 0), color: b.color, particleAlpha: b.alpha, coverageFactor: 1)
             let v3 = TexturedVertex(position: a.right, uv: SIMD2(a.u, 0), color: a.color, particleAlpha: a.alpha, coverageFactor: 1)
-            vertices.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+            vertices.append(v0)
+            vertices.append(v1)
+            vertices.append(v2)
+            vertices.append(v0)
+            vertices.append(v2)
+            vertices.append(v3)
         }
 
-        appendTrailCap(slice: slices[slices.count - 1], pointingForward: true, to: &vertices)
-        appendTrailCap(slice: slices[0], pointingForward: false, to: &vertices)
-    }
-
-    private func trailSlice(
-        fromIndex: Int,
-        toIndex: Int,
-        t: Float,
-        points: [TrailPoint],
-        distances: [Float],
-        totalLength: Float,
-        fades: [Float],
-        colors: [SIMD3<Float>],
-        offsets: [SIMD2<Float>],
-        halfWidth: Float,
-        hueInterpolate: Bool
-    ) -> TrailSlice {
-        let from = points[fromIndex].position
-        let to = points[toIndex].position
-        let fade0 = fades[fromIndex]
-        let fade1 = fades[toIndex]
-        let half0 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade0, halfWidth: halfWidth)
-        let half1 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade1, halfWidth: halfWidth)
-        let left0 = from + offsets[fromIndex] * half0
-        let left1 = to + offsets[toIndex] * half1
-        let right0 = from - offsets[fromIndex] * half0
-        let right1 = to - offsets[toIndex] * half1
-        let tangent = TrailRibbonGeometry.segmentTangent(from: from, to: to) ?? SIMD2(1, 0)
-        let left = left0 + (left1 - left0) * t
-        let right = right0 + (right1 - right0) * t
-        let center = (left + right) * 0.5
-        let progress = (distances[fromIndex] + (distances[toIndex] - distances[fromIndex]) * t) / totalLength
-        let bytes = ribbonSegmentColor(from: colors[fromIndex], to: colors[toIndex], t: t, hueInterpolate: hueInterpolate)
-        return TrailSlice(
-            left: left,
-            right: right,
-            center: center,
-            tangent: tangent,
-            color: Renderer.linearEnergy(bytes, intensity: Renderer.trailMaterialIntensity),
-            u: 1 - progress,
-            alpha: fade0 + (fade1 - fade0) * t
-        )
+        appendTrailCap(slice: trailSlices[trailSlices.count - 1], pointingForward: true, to: &vertices)
+        appendTrailCap(slice: trailSlices[0], pointingForward: false, to: &vertices)
     }
 
     private func appendTrailCap(slice: TrailSlice, pointingForward: Bool, to vertices: inout [TexturedVertex]) {
@@ -989,31 +1098,36 @@ final class Renderer: NSObject, MTKViewDelegate {
         let c0 = TexturedVertex(position: slice.left, uv: SIMD2(slice.u, 1), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
         let c1 = TexturedVertex(position: tip, uv: SIMD2(slice.u, 0.5), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
         let c2 = TexturedVertex(position: slice.right, uv: SIMD2(slice.u, 0), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
-        vertices.append(contentsOf: [c0, c1, c2])
+        vertices.append(c0)
+        vertices.append(c1)
+        vertices.append(c2)
     }
 
     private struct TrailRibbonStyle {
-        var mode: String
-        var startHex: String
-        var endHex: String
-        var tintAt: (TrailPoint) -> SIMD3<Float>?
+        var mode: TrailColorMode
+        var isSampled: Bool
+        var isRandomHue: Bool
+        var start: SIMD3<Float>
+        var end: SIMD3<Float>
     }
 
     private func trailRibbonStyle(_ source: TrailRibbonSource) -> TrailRibbonStyle {
         switch source {
         case .trail:
             return TrailRibbonStyle(
-                mode: settings.trailColorMode,
-                startHex: settings.trailColor,
-                endHex: settings.trailColorEnd,
-                tintAt: { $0.tint }
+                mode: colorCache.trailMode,
+                isSampled: colorCache.trailIsSampled,
+                isRandomHue: colorCache.trailIsRandomHue,
+                start: colorCache.trailStart,
+                end: colorCache.trailEnd
             )
         case .glow:
             return TrailRibbonStyle(
-                mode: settings.glowColorMode,
-                startHex: settings.glowColor,
-                endHex: settings.glowColorEnd,
-                tintAt: { $0.glowTint }
+                mode: colorCache.glowMode,
+                isSampled: colorCache.glowIsSampled,
+                isRandomHue: colorCache.glowIsRandomHue,
+                start: colorCache.glowStart,
+                end: colorCache.glowEnd
             )
         }
     }
@@ -1046,22 +1160,24 @@ final class Renderer: NSObject, MTKViewDelegate {
         let half = size * 0.5
         let c = cos(angle)
         let s = sin(angle)
-        let corners: [(SIMD2<Float>, SIMD2<Float>)] = [
-            (SIMD2(-half, -half), SIMD2(uvMin.x, uvMin.y)),
-            (SIMD2(half, -half), SIMD2(uvMax.x, uvMin.y)),
-            (SIMD2(half, half), SIMD2(uvMax.x, uvMax.y)),
-            (SIMD2(-half, half), SIMD2(uvMin.x, uvMax.y))
-        ]
-        var tri: [TexturedVertex] = []
-        tri.reserveCapacity(4)
-        for (corner, uv) in corners {
-            let rotated = SIMD2(
-                corner.x * c - corner.y * s,
-                corner.x * s + corner.y * c
-            )
-            tri.append(TexturedVertex(position: center + rotated, uv: uv, color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor))
-        }
-        vertices.append(contentsOf: [tri[0], tri[1], tri[2], tri[0], tri[2], tri[3]])
+        let hc = half * c
+        let hs = half * s
+        let p0 = center + SIMD2(-hc + hs, -hs - hc)
+        let p1 = center + SIMD2(hc + hs, hs - hc)
+        let p2 = center + SIMD2(hc - hs, hs + hc)
+        let p3 = center + SIMD2(-hc - hs, -hs + hc)
+
+        let v0 = TexturedVertex(position: p0, uv: SIMD2(uvMin.x, uvMin.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
+        let v1 = TexturedVertex(position: p1, uv: SIMD2(uvMax.x, uvMin.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
+        let v2 = TexturedVertex(position: p2, uv: SIMD2(uvMax.x, uvMax.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
+        let v3 = TexturedVertex(position: p3, uv: SIMD2(uvMin.x, uvMax.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
+
+        vertices.append(v0)
+        vertices.append(v1)
+        vertices.append(v2)
+        vertices.append(v0)
+        vertices.append(v2)
+        vertices.append(v3)
     }
 
     private func appendRingGeometry(
@@ -1083,7 +1199,13 @@ final class Renderer: NSObject, MTKViewDelegate {
         let uvSpan = uvMax - uvMin
         let direction: Float = BAEffect.rings.dissolveDirection >= 0 ? 1 : -1
 
-        vertices.reserveCapacity(bands * segments * 6)
+        ringCosSin.removeAll(keepingCapacity: true)
+        for segment in 0...segments {
+            let angle = rotation + Float(segment) / Float(segments) * 2 * .pi
+            ringCosSin.append((cos(angle), sin(angle)))
+        }
+
+        vertices.reserveCapacity(vertices.count + bands * segments * 6)
         for band in 0..<bands {
             let innerRadius = innerEdge + bandWidth * Float(band)
             let outerRadius = innerEdge + bandWidth * Float(band + 1)
@@ -1091,10 +1213,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             let outerV = uvMin + uvSpan * Float(band + 1) / Float(bands)
 
             for segment in 0..<segments {
-                let angle0 = rotation + Float(segment) / Float(segments) * 2 * .pi
-                let angle1 = rotation + Float(segment + 1) / Float(segments) * 2 * .pi
-                let c0 = cos(angle0), s0 = sin(angle0)
-                let c1 = cos(angle1), s1 = sin(angle1)
+                let (c0, s0) = ringCosSin[segment]
+                let (c1, s1) = ringCosSin[segment + 1]
 
                 let innerStart = center + SIMD2(c0 * innerRadius, s0 * innerRadius)
                 let innerEnd = center + SIMD2(c1 * innerRadius, s1 * innerRadius)
@@ -1111,9 +1231,41 @@ final class Renderer: NSObject, MTKViewDelegate {
                 let v11 = RingVertex(position: outerEnd, uv: SIMD2(u1, outerV), color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity)
                 let v10 = RingVertex(position: outerStart, uv: SIMD2(u0, outerV), color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity)
 
-                vertices.append(contentsOf: [v00, v01, v11, v00, v11, v10])
+                vertices.append(v00)
+                vertices.append(v01)
+                vertices.append(v11)
+                vertices.append(v00)
+                vertices.append(v11)
+                vertices.append(v10)
             }
         }
+    }
+
+    private func bindVertexBuffer<T>(_ vertices: [T], encoder: MTLRenderCommandEncoder) {
+        let byteCount = MemoryLayout<T>.stride * vertices.count
+        if byteCount <= 4096 {
+            vertices.withUnsafeBytes { raw in
+                encoder.setVertexBytes(raw.baseAddress!, length: raw.count, index: 0)
+            }
+            return
+        }
+        let alignedOffset = (stagingOffset + 15) & ~15
+        let needed = alignedOffset + byteCount
+        var buffer = stagingBuffers[stagingSlot]
+        var writeOffset = alignedOffset
+        if buffer == nil || needed > buffer!.length {
+            var targetSize = 16384
+            while targetSize < byteCount { targetSize <<= 1 }
+            buffer = device.makeBuffer(length: targetSize, options: .storageModeShared)
+            stagingBuffers[stagingSlot] = buffer
+            writeOffset = 0
+        }
+        guard let buffer else { return }
+        vertices.withUnsafeBytes { raw in
+            buffer.contents().advanced(by: writeOffset).copyMemory(from: raw.baseAddress!, byteCount: raw.count)
+        }
+        encoder.setVertexBuffer(buffer, offset: writeOffset, index: 0)
+        stagingOffset = writeOffset + byteCount
     }
 
     private func drawTextured(
@@ -1126,21 +1278,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
-
-        let byteCount = MemoryLayout<TexturedVertex>.stride * vertices.count
-        if byteCount <= 4096 {
-            vertices.withUnsafeBytes { raw in
-                encoder.setVertexBytes(raw.baseAddress!, length: raw.count, index: 0)
-            }
-        } else {
-            guard let buffer = device.makeBuffer(length: max(byteCount, 1), options: .storageModeShared) else {
-                return
-            }
-            vertices.withUnsafeBytes { raw in
-                buffer.contents().copyMemory(from: raw.baseAddress!, byteCount: raw.count)
-            }
-            encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-        }
+        bindVertexBuffer(vertices, encoder: encoder)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
     }
 
@@ -1154,21 +1292,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
-
-        let byteCount = MemoryLayout<RingVertex>.stride * vertices.count
-        if byteCount <= 4096 {
-            vertices.withUnsafeBytes { raw in
-                encoder.setVertexBytes(raw.baseAddress!, length: raw.count, index: 0)
-            }
-        } else {
-            guard let buffer = device.makeBuffer(length: max(byteCount, 1), options: .storageModeShared) else {
-                return
-            }
-            vertices.withUnsafeBytes { raw in
-                buffer.contents().copyMemory(from: raw.baseAddress!, byteCount: raw.count)
-            }
-            encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-        }
+        bindVertexBuffer(vertices, encoder: encoder)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
     }
 
@@ -1216,7 +1340,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             height: bloomHeight,
             mipmapped: false
         )
-        descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
         hdrSceneTexture = device.makeTexture(descriptor: descriptor)
 
         bloomDownTextures.removeAll()
@@ -1230,7 +1355,8 @@ final class Renderer: NSObject, MTKViewDelegate {
                 height: h,
                 mipmapped: false
             )
-            levelDesc.usage = [.renderTarget, .shaderRead, .shaderWrite]
+            levelDesc.storageMode = .private
+            levelDesc.usage = [.renderTarget, .shaderRead]
             bloomDownTextures.append(device.makeTexture(descriptor: levelDesc)!)
             bloomUpTextures.append(device.makeTexture(descriptor: levelDesc)!)
             w = max(1, w / 2)
@@ -1289,15 +1415,33 @@ final class Renderer: NSObject, MTKViewDelegate {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
+    private static func cachedPartColor(
+        mode: TrailColorMode,
+        start: SIMD3<Float>,
+        end: SIMD3<Float>,
+        original: SIMD3<Float>,
+        t: Float
+    ) -> SIMD3<Float> {
+        switch mode {
+        case .solid:
+            return start
+        case .gradient:
+            let u = min(max(t, 0), 1)
+            return start + (end - start) * u
+        case .random, .randomHue, .original:
+            return original
+        }
+    }
+
     private func trailBytes(age01: Float, tint: SIMD3<Float>?, style: TrailRibbonStyle) -> SIMD3<Float> {
-        let original = BAEval.color(BAEffect.trail.gradient, 0.98)
-        if EffectColoring.isSampledMode(style.mode) {
+        let original = colorCache.originalTrailBytes
+        if style.isSampled {
             return tint ?? original
         }
-        return EffectColoring.trailColor(
+        return Renderer.cachedPartColor(
             mode: style.mode,
-            headHex: style.startHex,
-            tailHex: style.endHex,
+            start: style.start,
+            end: style.end,
             original: original,
             t: age01
         )
