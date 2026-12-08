@@ -1,0 +1,19 @@
+Sources/BaClickMac/ScreenshotMode.swift
+  s_9b501c396351d0::t_3899ecf8300ac3 40-46,52-53,58-59,61-78,81,84-89,97-100,107-108,118,131,139-171,178-309,329-335,387-399,401-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "0903a135916bc9aacd44275639871ad53d53eeef",
+  "prompts": {},
+  "sessions": {
+    "s_9b501c396351d0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20717-6d19-7f71-b3f0-8d3e04f6d483",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Kafuu Kion <kafuu.kion@gmail.com>"
+    }
+  }
+}
