@@ -177,7 +177,8 @@ enum ShaderSource {
     fragment float4 trail_fragment(
         TexturedVertexOut in [[stage_in]],
         texture2d<float> tex [[texture(0)]],
-        sampler samp [[sampler(0)]]
+        sampler samp [[sampler(0)]],
+        constant float &emissionScale [[buffer(2)]]
     ) {
         float4 s = tex.sample(samp, in.uv);
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
@@ -187,7 +188,7 @@ enum ShaderSource {
         // becomes transparent instead of an opaque black block.
         float textureShape = max(max(s.r, s.g), s.b);
         float coverage = s.a * textureShape * particleAlpha * coverageFactor;
-        float3 emission = s.rgb * max(in.color, float3(0.0)) * particleAlpha;
+        float3 emission = s.rgb * max(in.color, float3(0.0)) * particleAlpha * max(emissionScale, 0.0);
         float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
     }

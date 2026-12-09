@@ -489,10 +489,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.8.1", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 8, 1], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.8.0") == 1, "1.8.1 is after 1.8.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.8.1 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.8.2", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 8, 2], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.8.1") == 1, "1.8.2 is after 1.8.1")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.8.2 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -1046,6 +1046,9 @@ func testFXSettings() {
     expect(defaults.powerConnectedOnly == false, "default powerConnectedOnly = false (effects on battery)")
     expect(defaults.autoUpdateCheck == true, "default autoUpdateCheck = true")
     expect(defaults.clickBrightness == 1.0, "default clickBrightness = 1.0")
+    expect(defaults.trailBrightness == 1.0, "default trailBrightness = 1.0")
+    expect(FXSettings.clickBloomStrengthMax == 0.5, "clickBloomStrengthMax = 0.5")
+    expect(FXSettings.trailBloomStrengthMax == 5.0, "trailBloomStrengthMax = 5.0")
     expect(defaults.clickDiskOpacity == 1.0, "default clickDiskOpacity = 1.0")
     expect(defaults.triangleOpacity == 1.0, "default triangleOpacity = 1.0")
     expect(defaults.triangleScale == 1.0, "default triangleScale = 1.0")
@@ -1528,18 +1531,23 @@ func testClickButtonColorAndHoldFeatures() {
     expect(!defaults.shardsOnlyWhenHolding, "default shardsOnlyWhenHolding = false")
     expect(defaults.rightClickColor.action == ClickButtonAction.sameAsLeft.rawValue, "default right click sameAsLeft")
     expect(defaults.middleClickColor.action == ClickButtonAction.sameAsLeft.rawValue, "default middle click sameAsLeft")
+    expect(!defaults.rightClickColor.offsetApplyToParticles, "default offsetApplyToParticles = false")
+    expect(!defaults.rightClickColor.offsetApplyToTrail, "default offsetApplyToTrail = false")
 
     let fragment = Data(#"""
     {
       "holdParticlesEnabled": true,
       "holdParticlesRate": 8.5,
       "shardsOnlyWhenHolding": true,
+      "trailBrightness": 2.4,
       "rightClickColor": {
         "action": "customColor",
         "colorMode": "offset",
         "hueOffset": 210,
         "saturationOffset": -1.5,
-        "valueOffset": 0.4
+        "valueOffset": 0.4,
+        "offsetApplyToParticles": true,
+        "offsetApplyToTrail": true
       },
       "middleClickColor": {
         "action": "customColor",
@@ -1552,13 +1560,17 @@ func testClickButtonColorAndHoldFeatures() {
     expect(decoded.holdParticlesEnabled, "holdParticlesEnabled decodes")
     expect(approx(decoded.holdParticlesRate, 5.0), "holdParticlesRate clamps to max 5.0")
     expect(decoded.shardsOnlyWhenHolding, "shardsOnlyWhenHolding decodes")
+    expect(approx(decoded.trailBrightness, 2.4), "trailBrightness decodes")
     expect(decoded.rightClickColor.isCustomColor, "rightClickColor customColor decodes")
     expect(decoded.rightClickColor.resolvedMode == .offset, "rightClickColor offset mode decodes")
     expect(approx(decoded.rightClickColor.hueOffset, 180), "hueOffset clamps to 180")
     expect(approx(decoded.rightClickColor.saturationOffset, -1), "saturationOffset clamps to -1")
     expect(approx(decoded.rightClickColor.valueOffset, 0.4), "valueOffset decodes")
+    expect(decoded.rightClickColor.offsetApplyToParticles, "offsetApplyToParticles decodes")
+    expect(decoded.rightClickColor.offsetApplyToTrail, "offsetApplyToTrail decodes")
     expect(decoded.middleClickColor.color == "#FF8800", "middleClickColor normalizes hex")
     let roundtrip = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded))
+    expect(approx(roundtrip.trailBrightness, 2.4), "trailBrightness round-trips")
     expect(roundtrip.rightClickColor == decoded.rightClickColor, "rightClickColor round-trips")
     expect(roundtrip.middleClickColor == decoded.middleClickColor, "middleClickColor round-trips")
 
@@ -1592,6 +1604,38 @@ func testClickButtonColorAndHoldFeatures() {
     let offsetCache = Renderer.ButtonColorCache.from(ClickButtonColorConfig(action: ClickButtonAction.customColor.rawValue, colorMode: ClickOverrideColorMode.offset.rawValue, hueOffset: 120))
     let offsetResolved = Renderer.resolveButtonColor(button: .right, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: offsetCache)
     expect(offsetResolved.y > 250 && offsetResolved.x < 5, "offset mode shifts leftColor")
+    let offsetParticleOff = Renderer.resolveButtonColor(button: .right, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: offsetCache, isParticle: true)
+    expect(offsetParticleOff == leftColor, "offset mode skips particles when offsetApplyToParticles is false")
+    let offsetAllCache = Renderer.ButtonColorCache.from(
+        ClickButtonColorConfig(
+            action: ClickButtonAction.customColor.rawValue,
+            colorMode: ClickOverrideColorMode.offset.rawValue,
+            hueOffset: 120,
+            offsetApplyToParticles: true,
+            offsetApplyToTrail: true
+        )
+    )
+    let offsetParticleOn = Renderer.resolveButtonColor(button: .right, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: offsetAllCache, isParticle: true)
+    expect(offsetParticleOn.y > 250 && offsetParticleOn.x < 5, "offset mode applies to particles when offsetApplyToParticles is true")
+    expect(
+        Renderer.resolveTrailButtonColor(button: .right, baseBytes: leftColor, cache: offsetCache) == leftColor,
+        "offset mode skips trail when offsetApplyToTrail is false"
+    )
+    let offsetTrailOn = Renderer.resolveTrailButtonColor(button: .right, baseBytes: leftColor, cache: offsetAllCache)
+    expect(offsetTrailOn.y > 250 && offsetTrailOn.x < 5, "offset mode shifts trail when offsetApplyToTrail is true")
+
+    // Trail button recording and continuous transition across button switch.
+    let psTrailBtn = ParticleSystem()
+    psTrailBtn.setViewportHeight(1080)
+    psTrailBtn.addPointerSample(at: SIMD2(0, 0), emitTrail: true, emitShards: false, button: .left)
+    psTrailBtn.addPointerSample(at: SIMD2(120, 0), emitTrail: true, emitShards: false, button: .right)
+    expect(psTrailBtn.trail.first?.button == .left, "initial trail point records left button")
+    expect(psTrailBtn.trail.last?.button == .right, "switched trail point records right button")
+    expect(psTrailBtn.trail.count > 2, "multi-step jump stays in one continuous trail array")
+    expect(
+        psTrailBtn.trail[1].transitionFromButton == .left,
+        "intermediate fill vertex records transitionFromButton for smooth blend"
+    )
 
     // 4. ParticleSystem.addPointerSample 4 combinations of (emitTrail, emitShards).
     func runSampleCombo(emitTrail: Bool, emitShards: Bool) -> (trail: Int, shards: Int) {
@@ -1694,23 +1738,29 @@ func testClickShardSpeedAndSpread() {
     expect(approx(roundtrip.clickShardSpeedScale, 0.0) && approx(roundtrip.clickShardSpreadScale, 4.0), "speed and spread round-trip")
 
     let origin = SIMD2<Float>(500, 500)
+    let defaultRadius = BAEffect.shards.clickRadius
 
-    // spread = 0 keeps click shards pinned at click center.
+    // spread = 0 keeps click shards at default spawn radius and prevents outward travel.
     let psZeroSpread = ParticleSystem()
     psZeroSpread.setViewportHeight(1080)
+    psZeroSpread.shardScale = 1.0
     psZeroSpread.clickShardSpreadScale = 0
     psZeroSpread.clickShardSpeedScale = 2
     psZeroSpread.addClick(at: origin)
     psZeroSpread.update(now: 100.0)
+    expect(
+        psZeroSpread.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
+        "spread=0 spawns at default clickRadius"
+    )
     for step in 1...10 {
         psZeroSpread.update(now: 100.0 + Double(step) * 0.016)
     }
     expect(
-        psZeroSpread.shards.allSatisfy { simd_distance($0.position, origin) < 0.001 },
-        "spread=0 pins click shards at origin"
+        psZeroSpread.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
+        "spread=0 keeps click shards at initial radius without outward travel"
     )
 
-    // speed = 0, spread = 2 spawns at 2x clickRadius and does not travel further.
+    // speed = 0, spread = 2 still spawns at default clickRadius (not 2x) and does not travel further.
     let psZeroSpeed = ParticleSystem()
     psZeroSpeed.setViewportHeight(1080)
     psZeroSpeed.shardScale = 1.0
@@ -1718,17 +1768,37 @@ func testClickShardSpeedAndSpread() {
     psZeroSpeed.clickShardSpeedScale = 0
     psZeroSpeed.addClick(at: origin)
     psZeroSpeed.update(now: 100.0)
-    let expectedRadius = BAEffect.shards.clickRadius * 2.0
     expect(
-        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), expectedRadius, 0.05) },
-        "speed=0, spread=2 spawns at 2x radius"
+        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
+        "speed=0, spread=2 still spawns at default clickRadius"
     )
     for step in 1...10 {
         psZeroSpeed.update(now: 100.0 + Double(step) * 0.016)
     }
     expect(
-        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), expectedRadius, 0.05) },
-        "speed=0 keeps click shards stationary"
+        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
+        "speed=0 keeps click shards stationary at default radius"
+    )
+
+    // spread = 3 spawns at default radius and reaches a further endpoint than spread = 1.
+    let psWideSpread = ParticleSystem()
+    psWideSpread.setViewportHeight(1080)
+    psWideSpread.shardScale = 1.0
+    psWideSpread.clickShardSpreadScale = 3.0
+    psWideSpread.clickShardSpeedScale = 1.0
+    psWideSpread.addClick(at: origin)
+    psWideSpread.update(now: 100.0)
+    expect(
+        psWideSpread.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
+        "spread=3 spawns at default clickRadius"
+    )
+    for step in 1...20 {
+        psWideSpread.update(now: 100.0 + Double(step) * 0.016)
+    }
+    let minExpectedWideDistance = defaultRadius + BAEffect.shards.clickSpeedMin * 3.0 * Float(20 * 0.016) - 1.0
+    expect(
+        psWideSpread.shards.allSatisfy { simd_distance($0.position, origin) >= minExpectedWideDistance },
+        "spread=3 scales outward endpoint distance"
     )
 
     // speed = 3, spread = 1 accelerates initially then clamps at maxTravel.

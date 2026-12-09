@@ -49,6 +49,9 @@ struct TrailPoint {
     /// Picked independently when glow color mode is sampled. Adjacent points are
     /// joined with a gradient (hue-arc for randomHue, RGB for a palette).
     var glowTint: SIMD3<Float>? = nil
+    var button: ClickButton = .left
+    var transitionFromButton: ClickButton? = nil
+    var transitionProgress: Float = 1
 }
 
 /// Ports the web project's FX_Touch particle state more faithfully:
@@ -212,7 +215,8 @@ final class ParticleSystem {
                     position: position,
                     time: now,
                     tint: trailTint,
-                    glowTint: pointGlowTint
+                    glowTint: pointGlowTint,
+                    button: button
                 )
             )
             lastTrailPoint = position
@@ -225,12 +229,16 @@ final class ParticleSystem {
         let glowHue = EffectColoring.isRandomHueMode(glowColorMode)
         for step in 1...fillCount {
             let t = Float(step) / Float(fillCount)
+            let isIntermediateSwitch = from.button != button && step < fillCount
             trail.append(
                 TrailPoint(
                     position: from.position + (position - from.position) * t,
                     time: from.time + (now - from.time) * Double(t),
                     tint: Self.lerpPathTint(from.tint, trailTint, t: t, alongHue: trailHue),
-                    glowTint: Self.lerpPathTint(from.glowTint, pointGlowTint, t: t, alongHue: glowHue)
+                    glowTint: Self.lerpPathTint(from.glowTint, pointGlowTint, t: t, alongHue: glowHue),
+                    button: button,
+                    transitionFromButton: isIntermediateSwitch ? from.button : nil,
+                    transitionProgress: isIntermediateSwitch ? t : 1
                 )
             )
         }
@@ -472,7 +480,7 @@ final class ParticleSystem {
             let dir = SIMD2<Float>(cos(angle), sin(angle))
             let baseSpeed = Float.random(in: speedRange) * scale * shardScale
             let lifetimeMs = Double(Float.random(in: lifetimeRange))
-            let radius = BAEffect.shards.clickRadius * scale * shardScale * spread
+            let radius = BAEffect.shards.clickRadius * scale * shardScale
             let velocity = dir * (baseSpeed * spread * speedFactor)
             let maxTravel = baseSpeed * Float(lifetimeMs / 1000) * spread
             shards.append(

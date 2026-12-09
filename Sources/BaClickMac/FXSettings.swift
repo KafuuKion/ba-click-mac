@@ -98,8 +98,13 @@ struct FXSettings: Codable {
     static let clickShardSpreadScaleMax: Float = 4.0
     static let clickBrightnessMin: Float = 1.0
     static let clickBrightnessMax: Float = 3.0
+    static let defaultTrailBrightness: Float = 1.0
+    static let trailBrightnessMin: Float = 1.0
+    static let trailBrightnessMax: Float = 3.0
     static let clickBloomStrengthMin: Float = 0.0
-    static let clickBloomStrengthMax: Float = 4.0
+    static let clickBloomStrengthMax: Float = 0.5
+    static let trailBloomStrengthMin: Float = 0.0
+    static let trailBloomStrengthMax: Float = 5.0
     static let bloomDiffusionMin: Float = 1.0
     static let bloomDiffusionMax: Float = 10.0
     static let bloomStrengthMin: Float = 0.0
@@ -135,6 +140,7 @@ struct FXSettings: Codable {
     /// Pause all effects while any of these apps is running.
     var disabledApps: [DisabledApp]
     var clickBrightness: Float
+    var trailBrightness: Float
     var clickDiskOpacity: Float
     var triangleOpacity: Float
     var triangleScale: Float
@@ -214,6 +220,7 @@ struct FXSettings: Codable {
         clickCount = Self.defaultClickCount
         disabledApps = Self.defaultDisabledApps
         clickBrightness = Self.defaultClickBrightness
+        trailBrightness = Self.defaultTrailBrightness
         clickDiskOpacity = Self.defaultClickDiskOpacity
         triangleOpacity = Self.defaultTriangleOpacity
         triangleScale = Self.defaultTriangleScale
@@ -296,6 +303,7 @@ struct FXSettings: Codable {
         clickCount = try c.decodeIfPresent(Int.self, forKey: .clickCount) ?? Self.defaultClickCount
         disabledApps = try c.decodeIfPresent([DisabledApp].self, forKey: .disabledApps) ?? Self.defaultDisabledApps
         clickBrightness = try c.decodeIfPresent(Float.self, forKey: .clickBrightness) ?? Self.defaultClickBrightness
+        trailBrightness = try c.decodeIfPresent(Float.self, forKey: .trailBrightness) ?? Self.defaultTrailBrightness
         clickDiskOpacity = try c.decodeIfPresent(Float.self, forKey: .clickDiskOpacity) ?? Self.defaultClickDiskOpacity
         triangleOpacity = try c.decodeIfPresent(Float.self, forKey: .triangleOpacity) ?? Self.defaultTriangleOpacity
         triangleScale = try c.decodeIfPresent(Float.self, forKey: .triangleScale) ?? Self.defaultTriangleScale
@@ -363,7 +371,7 @@ struct FXSettings: Codable {
         case enabled, trailAlwaysVisible, powerConnectedOnly, autoUpdateCheck
         case language, clickCountEnabled, clickCount, disabledApps
         case rightClickEnabled, middleClickEnabled
-        case clickBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
+        case clickBrightness, trailBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate
         case shardFlickerEnabled, shardFlickerDuration, shardFlickerFrequency
         case trailColorMode, trailColor, trailColorEnd, trailPalette
         case glowColorMode, glowColor, glowColorEnd, glowPalette

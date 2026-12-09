@@ -240,8 +240,19 @@ enum L10n {
         ),
         "clickShardSpreadScale": ("点击扩散幅度", "Click Spread Range"),
         "clickShardSpreadScaleHelp": (
-            "控制点击时粒子向外扩散的距离与范围倍率（1.00 为原版）",
-            "Multiplier for how far click particles spread outward from the click point (1.00 is original)"
+            "控制点击时粒子从初始位置向外扩散的终点距离倍率（1.00 为原版）",
+            "Multiplier for how far outward click particles travel from their spawn radius (1.00 is original)"
+        ),
+        "trailBrightness": ("尾迹高光强度", "Trail Highlight Intensity"),
+        "trailBrightnessHelp": (
+            "提升尾迹本体的高光曝光（1.00 为原版，越高越明亮泛白）",
+            "Boosts core highlight exposure of the trail (1.00 is original; higher washes brighter)"
+        ),
+        "offsetApplyToParticles": ("同时应用到粒子特效", "Also Apply to Particles"),
+        "offsetApplyToTrail": ("同时应用到尾迹", "Also Apply to Trail"),
+        "offsetApplyHelp": (
+            "在按住该按键的整个持续期间生效；切换按键时尾迹会在相邻采样点间渐变过渡",
+            "Applies continuously while holding this button; trail color blends smoothly between adjacent samples on switch"
         ),
     ]
 
@@ -378,7 +389,12 @@ enum L10n {
         "clickShardSpeedScale": "クリック拡散速度",
         "clickShardSpeedScaleHelp": "クリック時にパーティクルが外へ広がる速度倍率（1.00が既定）",
         "clickShardSpreadScale": "クリック拡散範囲",
-        "clickShardSpreadScaleHelp": "クリック地点からパーティクルが広がる距離と範囲の倍率（1.00が既定）",
+        "clickShardSpreadScaleHelp": "クリック粒子の初期位置を変えず、外へ広がる到達距離の倍率を調整します（1.00が既定）",
+        "trailBrightness": "トレイルハイライト強度",
+        "trailBrightnessHelp": "トレイル本体のハイライト露光を上げます（1.00が既定、高いほど白く光ります）",
+        "offsetApplyToParticles": "パーティクルにも適用",
+        "offsetApplyToTrail": "トレイルにも適用",
+        "offsetApplyHelp": "このボタンを押している間ずっと適用されます。切替時のトレイルは隣接サンプル間で滑らかに遷移します",
     ]
 
     /// Localized string for `key` in the resolved language.

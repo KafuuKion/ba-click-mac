@@ -124,6 +124,12 @@ struct SettingsPanelView: View {
                     help: L10n.t("trailOnlyWhenHoldingHelp")
                 )
                 slider(L10n.t("trailThickness"), value: store.binding(\.trailScale), range: 0.5...5.0)
+                slider(
+                    L10n.t("trailBrightness"),
+                    value: store.binding(\.trailBrightness),
+                    range: FXSettings.trailBrightnessMin...FXSettings.trailBrightnessMax
+                )
+                .help(L10n.t("trailBrightnessHelp"))
                 colorModePicker(title: L10n.t("trailColorMode"), mode: store.binding(\.trailColorMode))
                 colorModeExtras(
                     mode: store.model.trailColorMode,
@@ -140,7 +146,11 @@ struct SettingsPanelView: View {
             }
 
             Section(L10n.t("sectionGlow")) {
-                slider(L10n.t("trailGlow"), value: store.binding(\.trailBloomStrength), range: 0...8.0)
+                slider(
+                    L10n.t("trailGlow"),
+                    value: store.binding(\.trailBloomStrength),
+                    range: FXSettings.trailBloomStrengthMin...FXSettings.trailBloomStrengthMax
+                )
                     .help(L10n.t("trailGlowHelp"))
                 slider(
                     L10n.t("bloomDiffusion"),
@@ -496,6 +506,16 @@ struct SettingsPanelView: View {
                     range: ClickButtonColorConfig.componentOffsetMin...ClickButtonColorConfig.componentOffsetMax
                 )
                 .help(L10n.t("colorOffsetHelp"))
+                switchRow(
+                    L10n.t("offsetApplyToParticles"),
+                    isOn: store.binding(config.appending(path: \.offsetApplyToParticles)),
+                    help: L10n.t("offsetApplyHelp")
+                )
+                switchRow(
+                    L10n.t("offsetApplyToTrail"),
+                    isOn: store.binding(config.appending(path: \.offsetApplyToTrail)),
+                    help: L10n.t("offsetApplyHelp")
+                )
             }
         }
     }

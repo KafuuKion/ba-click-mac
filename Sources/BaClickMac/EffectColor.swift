@@ -191,6 +191,8 @@ struct ClickButtonColorConfig: Codable, Equatable {
     var hueOffset: Float
     var saturationOffset: Float
     var valueOffset: Float
+    var offsetApplyToParticles: Bool
+    var offsetApplyToTrail: Bool
 
     var isCustomColor: Bool {
         action == ClickButtonAction.customColor.rawValue
@@ -210,7 +212,9 @@ struct ClickButtonColorConfig: Codable, Equatable {
         hueValue: Float = EffectColoring.defaultHueValue,
         hueOffset: Float = 0,
         saturationOffset: Float = 0,
-        valueOffset: Float = 0
+        valueOffset: Float = 0,
+        offsetApplyToParticles: Bool = false,
+        offsetApplyToTrail: Bool = false
     ) {
         self.action = ClickButtonAction(rawValue: action)?.rawValue ?? ClickButtonAction.sameAsLeft.rawValue
         self.colorMode = ClickOverrideColorMode(rawValue: colorMode)?.rawValue ?? ClickOverrideColorMode.original.rawValue
@@ -222,6 +226,8 @@ struct ClickButtonColorConfig: Codable, Equatable {
         self.hueOffset = min(max(hueOffset, Self.hueOffsetMin), Self.hueOffsetMax)
         self.saturationOffset = min(max(saturationOffset, Self.componentOffsetMin), Self.componentOffsetMax)
         self.valueOffset = min(max(valueOffset, Self.componentOffsetMin), Self.componentOffsetMax)
+        self.offsetApplyToParticles = offsetApplyToParticles
+        self.offsetApplyToTrail = offsetApplyToTrail
     }
 
     init(from decoder: Decoder) throws {
@@ -236,7 +242,9 @@ struct ClickButtonColorConfig: Codable, Equatable {
             hueValue: try c.decodeIfPresent(Float.self, forKey: .hueValue) ?? EffectColoring.defaultHueValue,
             hueOffset: try c.decodeIfPresent(Float.self, forKey: .hueOffset) ?? 0,
             saturationOffset: try c.decodeIfPresent(Float.self, forKey: .saturationOffset) ?? 0,
-            valueOffset: try c.decodeIfPresent(Float.self, forKey: .valueOffset) ?? 0
+            valueOffset: try c.decodeIfPresent(Float.self, forKey: .valueOffset) ?? 0,
+            offsetApplyToParticles: try c.decodeIfPresent(Bool.self, forKey: .offsetApplyToParticles) ?? false,
+            offsetApplyToTrail: try c.decodeIfPresent(Bool.self, forKey: .offsetApplyToTrail) ?? false
         )
     }
 }

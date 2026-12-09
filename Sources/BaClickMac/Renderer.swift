@@ -162,6 +162,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         var hueOffset: Float = 0
         var saturationOffset: Float = 0
         var valueOffset: Float = 0
+        var offsetApplyToParticles = false
+        var offsetApplyToTrail = false
 
         static func from(_ config: ClickButtonColorConfig) -> ButtonColorCache {
             ButtonColorCache(
@@ -171,7 +173,9 @@ final class Renderer: NSObject, MTKViewDelegate {
                 end: ColorHex.bytes255(config.colorEnd),
                 hueOffset: config.hueOffset,
                 saturationOffset: config.saturationOffset,
-                valueOffset: config.valueOffset
+                valueOffset: config.valueOffset,
+                offsetApplyToParticles: config.offsetApplyToParticles,
+                offsetApplyToTrail: config.offsetApplyToTrail
             )
         }
     }
@@ -775,10 +779,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setFragmentBytes(&ringEmission, length: MemoryLayout<Float>.size, index: 2)
         drawRing(vertices: ring, texture: ringTexture, pipeline: ringPipeline, encoder: encoder)
 
-        if sceneTarget {
-            var trailEmission = settings.trailBloomStrength
-            encoder.setFragmentBytes(&trailEmission, length: MemoryLayout<Float>.size, index: 2)
-        }
+        var trailEmission = sceneTarget ? max(settings.trailBloomStrength, 0.0) : max(settings.trailBrightness, 1.0)
+        encoder.setFragmentBytes(&trailEmission, length: MemoryLayout<Float>.size, index: 2)
         drawTextured(vertices: trail, texture: trailTexture, pipeline: trailPipeline, encoder: encoder)
         drawTextured(vertices: triangle, texture: triangleTexture, pipeline: trianglePipeline, encoder: encoder)
         if !sceneTarget {
@@ -807,7 +809,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         original: SIMD3<Float>,
         leftColor: SIMD3<Float>,
         sampledTint: SIMD3<Float>?,
-        cache: ButtonColorCache
+        cache: ButtonColorCache,
+        isParticle: Bool = false
     ) -> SIMD3<Float> {
         guard button != .left, cache.isCustom else {
             return leftColor
@@ -823,6 +826,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         case .random, .randomHue:
             return sampledTint ?? original
         case .offset:
+            if isParticle && !cache.offsetApplyToParticles {
+                return leftColor
+            }
             return EffectColoring.applyHSVOffset(
                 leftColor,
                 hueDegrees: cache.hueOffset,
@@ -830,6 +836,25 @@ final class Renderer: NSObject, MTKViewDelegate {
                 valueDelta: cache.valueOffset
             )
         }
+    }
+
+    static func resolveTrailButtonColor(
+        button: ClickButton,
+        baseBytes: SIMD3<Float>,
+        cache: ButtonColorCache
+    ) -> SIMD3<Float> {
+        guard button != .left,
+              cache.isCustom,
+              cache.mode == .offset,
+              cache.offsetApplyToTrail else {
+            return baseBytes
+        }
+        return EffectColoring.applyHSVOffset(
+            baseBytes,
+            hueDegrees: cache.hueOffset,
+            saturationDelta: cache.saturationOffset,
+            valueDelta: cache.valueOffset
+        )
     }
 
     private func buttonColorCache(for button: ClickButton) -> ButtonColorCache {
@@ -986,7 +1011,8 @@ final class Renderer: NSObject, MTKViewDelegate {
                 original: original,
                 leftColor: leftColor,
                 sampledTint: shard.tint,
-                cache: buttonColorCache(for: shard.button)
+                cache: buttonColorCache(for: shard.button),
+                isParticle: true
             )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
             if let cachedTheme, let id = shard.themeId {
@@ -1092,7 +1118,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             let ageF = Float(age)
             trailFades.append(max(1 - ageF, 0))
             let tint = source == .trail ? point.tint : point.glowTint
-            trailColors.append(trailBytes(age01: ageF, tint: tint, style: style))
+            let baseBytes = trailBytes(age01: ageF, tint: tint, style: style)
+            trailColors.append(trailPointColor(point: point, baseBytes: baseBytes))
         }
 
         trailOffsets.removeAll(keepingCapacity: true)
@@ -1120,7 +1147,18 @@ final class Renderer: NSObject, MTKViewDelegate {
 
             let color0 = trailColors[fromIdx]
             let color1 = trailColors[i]
-            let hueSteps = style.isRandomHue
+            let fromPoint = points[fromIdx]
+            let toPoint = points[i]
+            let buttonChanged = fromPoint.button != toPoint.button
+                || fromPoint.transitionFromButton != nil
+                || toPoint.transitionFromButton != nil
+            let buttonHueTransition = buttonChanged && (
+                hasTrailHueOffset(fromPoint.button)
+                    || hasTrailHueOffset(toPoint.button)
+                    || (fromPoint.transitionFromButton.map { hasTrailHueOffset($0) } ?? false)
+                    || (toPoint.transitionFromButton.map { hasTrailHueOffset($0) } ?? false)
+            )
+            let hueSteps = (style.isRandomHue || buttonHueTransition)
                 ? EffectColoring.hueGradientSteps(color0, color1)
                 : 1
             let steps = TrailRibbonGeometry.sliceCount(
@@ -1228,6 +1266,40 @@ final class Renderer: NSObject, MTKViewDelegate {
                 end: colorCache.glowEnd
             )
         }
+    }
+
+    private func hasTrailHueOffset(_ button: ClickButton) -> Bool {
+        guard button != .left else { return false }
+        let cache = buttonColorCache(for: button)
+        return cache.isCustom && cache.mode == .offset && cache.offsetApplyToTrail && abs(cache.hueOffset) > 0.001
+    }
+
+    private func trailPointColor(point: TrailPoint, baseBytes: SIMD3<Float>) -> SIMD3<Float> {
+        if let fromBtn = point.transitionFromButton {
+            let c0 = Renderer.resolveTrailButtonColor(
+                button: fromBtn,
+                baseBytes: baseBytes,
+                cache: buttonColorCache(for: fromBtn)
+            )
+            let c1 = Renderer.resolveTrailButtonColor(
+                button: point.button,
+                baseBytes: baseBytes,
+                cache: buttonColorCache(for: point.button)
+            )
+            if c0 == c1 {
+                return c1
+            }
+            let alongHue = hasTrailHueOffset(fromBtn) || hasTrailHueOffset(point.button)
+            if alongHue {
+                return EffectColoring.lerpHueBytes(c0, c1, t: point.transitionProgress)
+            }
+            return c0 + (c1 - c0) * point.transitionProgress
+        }
+        return Renderer.resolveTrailButtonColor(
+            button: point.button,
+            baseBytes: baseBytes,
+            cache: buttonColorCache(for: point.button)
+        )
     }
 
     private func ribbonSegmentColor(
