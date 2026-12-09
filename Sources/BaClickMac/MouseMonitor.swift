@@ -5,55 +5,93 @@ import AppKit
 /// raw global point (bottom-left origin); the AppDelegate routes it to the
 /// overlay window that owns the clicked display.
 final class MouseMonitor {
+    enum MotionWakeMode: Equatable {
+        case off
+        case dragOnly
+        case moveAndDrag
+    }
+
     var onMouseDown: ((NSPoint) -> Void)?
     /// Right button click (button 2). Only fires when the panel toggle is on
     /// (the AppDelegate applies the toggle; the monitor just reports events).
     var onRightMouseDown: ((NSPoint) -> Void)?
     /// Middle button click (button 3).
     var onMiddleMouseDown: ((NSPoint) -> Void)?
-    /// Left button held + dragging (always feeds the trail).
+    /// Held button dragging (wake signal for the render loop while idle).
     var onMouseDrag: ((NSPoint) -> Void)?
-    /// Plain mouse move, no button (feeds the trail only when "always visible").
+    /// Plain mouse move, no button (wake signal while idle when "always visible").
     var onMouseMove: ((NSPoint) -> Void)?
 
-    private var monitor: Any?
+    private var clickMonitor: Any?
+    private var motionMonitor: Any?
+    private(set) var currentMotionWakeMode: MotionWakeMode = .off
 
-    func start() {
-        monitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [
-                .leftMouseDown, .leftMouseDragged,
-                .rightMouseDown, .rightMouseDragged,
-                .otherMouseDown, .otherMouseDragged,
-                .mouseMoved
-            ]
-        ) { [weak self] event in
-            guard let self else { return }
-            let point = NSEvent.mouseLocation
-            switch event.type {
-            case .leftMouseDown:
-                self.onMouseDown?(point)
-            case .rightMouseDown:
-                self.onRightMouseDown?(point)
-            case .otherMouseDown:
-                // .otherMouseDown covers buttons 3+; we only care about the
-                // middle button (buttonNumber == 2).
-                if event.buttonNumber == 2 {
-                    self.onMiddleMouseDown?(point)
+    func start(motionWakeMode: MotionWakeMode = .moveAndDrag) {
+        if clickMonitor == nil {
+            clickMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self] event in
+                guard let self else { return }
+                let point = NSEvent.mouseLocation
+                switch event.type {
+                case .leftMouseDown:
+                    self.onMouseDown?(point)
+                case .rightMouseDown:
+                    self.onRightMouseDown?(point)
+                case .otherMouseDown:
+                    // .otherMouseDown covers buttons 3+; we only care about the
+                    // middle button (buttonNumber == 2).
+                    if event.buttonNumber == 2 {
+                        self.onMiddleMouseDown?(point)
+                    }
+                default:
+                    break
                 }
+            }
+        }
+        setMotionWakeMode(motionWakeMode)
+    }
+
+    func setMotionWakeMode(_ mode: MotionWakeMode) {
+        guard mode != currentMotionWakeMode else { return }
+        if let motionMonitor {
+            NSEvent.removeMonitor(motionMonitor)
+            self.motionMonitor = nil
+        }
+        currentMotionWakeMode = mode
+
+        let mask: NSEvent.EventTypeMask
+        switch mode {
+        case .off:
+            return
+        case .dragOnly:
+            mask = [.leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        case .moveAndDrag:
+            mask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        }
+
+        motionMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            guard let self else { return }
+            switch event.type {
             case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-                // Any held button dragging feeds the trail.
-                self.onMouseDrag?(point)
+                self.onMouseDrag?(.zero)
             case .mouseMoved:
-                self.onMouseMove?(point)
+                self.onMouseMove?(.zero)
             default:
                 break
             }
         }
     }
 
-    deinit {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
+    func stop() {
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+            self.clickMonitor = nil
         }
+        setMotionWakeMode(.off)
+    }
+
+    deinit {
+        stop()
     }
 }

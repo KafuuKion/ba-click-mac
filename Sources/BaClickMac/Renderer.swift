@@ -8,16 +8,12 @@ import simd
 /// Vertex payloads are built from float4 lanes only, so the Swift layout is
 /// guaranteed to match the MSL struct byte-for-byte (no packed/alignment doubt).
 struct TexturedVertex {
-    var a: SIMD4<Float> // position.xy
-    var b: SIMD4<Float> // uv.xy
-    var c: SIMD4<Float> // color.rgb + particleAlpha
-    var d: SIMD4<Float> // coverageFactor
+    var posUV: SIMD4<Float>      // position.xy, uv.xy
+    var colorAlpha: SIMD4<Float> // color.rgb, particleAlpha
 
-    init(position: SIMD2<Float>, uv: SIMD2<Float>, color: SIMD3<Float>, particleAlpha: Float, coverageFactor: Float) {
-        self.a = SIMD4(position.x, position.y, 0, 0)
-        self.b = SIMD4(uv.x, uv.y, 0, 0)
-        self.c = SIMD4(color.x, color.y, color.z, particleAlpha)
-        self.d = SIMD4(coverageFactor, 0, 0, 0)
+    init(position: SIMD2<Float>, uv: SIMD2<Float>, color: SIMD3<Float>, particleAlpha: Float) {
+        self.posUV = SIMD4(position.x, position.y, uv.x, uv.y)
+        self.colorAlpha = SIMD4(color.x, color.y, color.z, particleAlpha)
     }
 }
 
@@ -84,16 +80,28 @@ enum TrailRibbonGeometry {
 }
 
 struct RingVertex {
-    var a: SIMD4<Float> // position.xy
-    var b: SIMD4<Float> // uv.xy
+    var a: SIMD4<Float> // position.xy, localPos.xy
+    var b: SIMD4<Float> // innerEdge, outerEdge, rotation, direction
     var c: SIMD4<Float> // color.rgb + dissolveThreshold
-    var d: SIMD4<Float> // coverageOpacity
+    var d: SIMD4<Float> // coverageOpacity, uvMin, uvSpan, 0
 
-    init(position: SIMD2<Float>, uv: SIMD2<Float>, color: SIMD3<Float>, dissolveThreshold: Float, coverageOpacity: Float) {
-        self.a = SIMD4(position.x, position.y, 0, 0)
-        self.b = SIMD4(uv.x, uv.y, 0, 0)
+    init(
+        position: SIMD2<Float>,
+        localPos: SIMD2<Float>,
+        innerEdge: Float,
+        outerEdge: Float,
+        rotation: Float,
+        direction: Float,
+        color: SIMD3<Float>,
+        dissolveThreshold: Float,
+        coverageOpacity: Float,
+        uvMin: Float,
+        uvSpan: Float
+    ) {
+        self.a = SIMD4(position.x, position.y, localPos.x, localPos.y)
+        self.b = SIMD4(innerEdge, outerEdge, rotation, direction)
         self.c = SIMD4(color.x, color.y, color.z, dissolveThreshold)
-        self.d = SIMD4(coverageOpacity, 0, 0, 0)
+        self.d = SIMD4(coverageOpacity, uvMin, uvSpan, 0)
     }
 }
 
@@ -113,9 +121,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let trianglePipeline: MTLRenderPipelineState
     private let svgPipeline: MTLRenderPipelineState
     private let bloomAddPipeline: MTLRenderPipelineState
-    private let prefilterPipeline: MTLRenderPipelineState
-    private let downsamplePipeline: MTLRenderPipelineState
-    private let upsamplePipeline: MTLRenderPipelineState
+    private let prefilterPipeline: MTLComputePipelineState
+    private let downsamplePipeline: MTLComputePipelineState
+    private let upsamplePipeline: MTLComputePipelineState
+    private let bloomPixelFormat: MTLPixelFormat
     let bloomEnabled: Bool
     /// BA_BLOOM_DEBUG_VIEW=1 shows only the bloom pyramid (no core), to
     /// verify the glow itself is being generated.
@@ -245,7 +254,6 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var trailColors: [SIMD3<Float>] = []
     private var trailOffsets: [SIMD2<Float>] = []
     private var trailSlices: [TrailSlice] = []
-    private var ringCosSin: [(Float, Float)] = []
 
     // 2-slot reusable Metal vertex staging buffers for draws > 4096 bytes.
     private var stagingBuffers: [MTLBuffer?] = [nil, nil]
@@ -263,9 +271,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     // Reused render pass descriptors (set per pass every frame) to avoid
     // per-frame allocation churn.
     private let scenePassDescriptor = MTLRenderPassDescriptor()
-    private let prefilterPassDescriptor = MTLRenderPassDescriptor()
-    private let downsamplePassDescriptor = MTLRenderPassDescriptor()
-    private let upsamplePassDescriptor = MTLRenderPassDescriptor()
+    private let screenPassDescriptor = MTLRenderPassDescriptor()
     private weak var currentView: MTKView?
     private(set) var settings: FXSettings
 
@@ -292,16 +298,19 @@ final class Renderer: NSObject, MTKViewDelegate {
               let trailSceneFragment = library.makeFunction(name: "trail_scene_fragment"),
               let diskSceneFragment = library.makeFunction(name: "disk_scene_fragment"),
               let ringSceneFragment = library.makeFunction(name: "ring_scene_fragment"),
-              let prefilterFragment = library.makeFunction(name: "prefilter_fragment"),
-              let downsampleFragment = library.makeFunction(name: "downsample_fragment"),
-              let upsampleFragment = library.makeFunction(name: "upsample_fragment"),
-              let fullscreenVertex = library.makeFunction(name: "fullscreen_vertex"),
+              let prefilterKernel = library.makeFunction(name: "prefilter_kernel"),
+              let downsampleKernel = library.makeFunction(name: "downsample_kernel"),
+              let upsampleKernel = library.makeFunction(name: "upsample_kernel"),
+              let bloomQuadVertex = library.makeFunction(name: "bloom_quad_vertex"),
               let bloomAddFragment = library.makeFunction(name: "bloom_add_fragment") else {
             return nil
         }
 
         self.device = device
         self.commandQueue = commandQueue
+        self.bloomPixelFormat = (device.supportsFamily(.apple3) || device.supportsFamily(.mac2))
+            ? .rg11b10Float
+            : .rgba16Float
         // Bloom now works, default ON; disable with BA_DISABLE_BLOOM=1.
         self.bloomEnabled = getenv("BA_DISABLE_BLOOM") == nil
         self.bloomDebugView = getenv("BA_BLOOM_DEBUG_VIEW") != nil
@@ -331,24 +340,24 @@ final class Renderer: NSObject, MTKViewDelegate {
         self.trailTexture = trail
 
         do {
-            // Scene (HDR bloom targets) are rendered with rgba16Float pipelines.
+            // Scene (HDR bloom targets) render to rg11b10Float (half the bandwidth of rgba16Float).
             self.sceneDiskPipeline = try Renderer.makePipeline(
                 device: device,
                 vertexFunction: texturedVertex,
                 fragmentFunction: diskSceneFragment,
-                pixelFormat: .rgba16Float
+                pixelFormat: bloomPixelFormat
             )
             self.sceneRingPipeline = try Renderer.makePipeline(
                 device: device,
                 vertexFunction: ringVertex,
                 fragmentFunction: ringSceneFragment,
-                pixelFormat: .rgba16Float
+                pixelFormat: bloomPixelFormat
             )
             self.sceneTrailPipeline = try Renderer.makePipeline(
                 device: device,
                 vertexFunction: texturedVertex,
                 fragmentFunction: trailSceneFragment,
-                pixelFormat: .rgba16Float
+                pixelFormat: bloomPixelFormat
             )
             // Fallback (no bloom targets) pipelines target the window directly.
             // The disk is AlphaBlend_Add in the original -> over-blend, so the
@@ -386,28 +395,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             )
             self.bloomAddPipeline = try Renderer.makeOverPipeline(
                 device: device,
-                vertexFunction: fullscreenVertex,
+                vertexFunction: bloomQuadVertex,
                 fragmentFunction: bloomAddFragment,
                 pixelFormat: view.colorPixelFormat
             )
-            self.prefilterPipeline = try Renderer.makePipeline(
-                device: device,
-                vertexFunction: fullscreenVertex,
-                fragmentFunction: prefilterFragment,
-                pixelFormat: .rgba16Float
-            )
-            self.downsamplePipeline = try Renderer.makePipeline(
-                device: device,
-                vertexFunction: fullscreenVertex,
-                fragmentFunction: downsampleFragment,
-                pixelFormat: .rgba16Float
-            )
-            self.upsamplePipeline = try Renderer.makePipeline(
-                device: device,
-                vertexFunction: fullscreenVertex,
-                fragmentFunction: upsampleFragment,
-                pixelFormat: .rgba16Float
-            )
+            self.prefilterPipeline = try device.makeComputePipelineState(function: prefilterKernel)
+            self.downsamplePipeline = try device.makeComputePipelineState(function: downsampleKernel)
+            self.upsamplePipeline = try device.makeComputePipelineState(function: upsampleKernel)
         } catch {
             return nil
         }
@@ -547,8 +541,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         ringVertices.removeAll(keepingCapacity: true)
         triangleVertices.removeAll(keepingCapacity: true)
         if !svgVertices.isEmpty {
-            for key in Array(svgVertices.keys) {
-                svgVertices[key]?.removeAll(keepingCapacity: true)
+            for idx in svgVertices.indices {
+                svgVertices.values[idx].removeAll(keepingCapacity: true)
             }
         }
         trailVertices.removeAll(keepingCapacity: true)
@@ -557,30 +551,40 @@ final class Renderer: NSObject, MTKViewDelegate {
         appendRings(to: &ringVertices, colorSource: .part)
         appendShards(triangles: &triangleVertices, svgs: &svgVertices)
         appendTrail(to: &trailVertices, now: now, source: .trail)
+
+        // Skip all bloom work when nothing is on screen or bloom strength is zero.
+        let hasContent = !diskVertices.isEmpty || !ringVertices.isEmpty ||
+            !triangleVertices.isEmpty || !trailVertices.isEmpty ||
+            svgVertices.contains(where: { !$0.value.isEmpty })
+        let clickEmitsBloom = settings.clickBloomStrength > 0.0001 && (!diskVertices.isEmpty || !ringVertices.isEmpty)
+        let trailEmitsBloom = settings.trailBloomStrength > 0.0001 && !trailVertices.isEmpty
+        let hasBloomContent = bloomEnabled && settings.bloomStrength > 0.0001 && (clickEmitsBloom || trailEmitsBloom)
+
         let sampledGlow = colorCache.glowIsSampled
-        if sampledGlow {
+        if sampledGlow && hasBloomContent {
             sceneDiskVertices.removeAll(keepingCapacity: true)
             sceneRingVertices.removeAll(keepingCapacity: true)
             sceneTrailVertices.removeAll(keepingCapacity: true)
-            appendDisks(to: &sceneDiskVertices, colorSource: .glow)
-            appendRings(to: &sceneRingVertices, colorSource: .glow)
-            appendTrail(to: &sceneTrailVertices, now: now, source: .glow)
+            if clickEmitsBloom {
+                appendDisks(to: &sceneDiskVertices, colorSource: .glow)
+                appendRings(to: &sceneRingVertices, colorSource: .glow)
+            }
+            if trailEmitsBloom {
+                appendTrail(to: &sceneTrailVertices, now: now, source: .glow)
+            }
         }
 
         guard let commandBuffer = commandQueue.makeCommandBuffer() else {
             return
         }
 
-        // Skip all bloom work when nothing is on screen (idle = near-zero GPU).
-        let hasContent = !diskVertices.isEmpty || !ringVertices.isEmpty ||
-            !triangleVertices.isEmpty || !trailVertices.isEmpty ||
-            svgVertices.contains(where: { !$0.value.isEmpty })
-
-        // 1) MXFinalBloom-style multi-level bloom on a single HDR scene.
-        if bloomEnabled, hasContent,
+        var bloomRendered = false
+        var finalBloomTexture: MTLTexture?
+        // 1) MXFinalBloom-style multi-level bloom: 1 scene render pass + 1 compute encoder.
+        if hasBloomContent,
+           ensureBloomTextures(),
            let hdr = hdrSceneTexture,
-           !bloomDownTextures.isEmpty,
-           !bloomUpTextures.isEmpty {
+           !bloomDownTextures.isEmpty {
             let scenePass = scenePassDescriptor
             scenePass.colorAttachments[0].texture = hdr
             scenePass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -588,53 +592,45 @@ final class Renderer: NSObject, MTKViewDelegate {
             scenePass.colorAttachments[0].storeAction = .store
             if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: scenePass) {
                 drawParticles(
-                    disk: sampledGlow ? sceneDiskVertices : diskVertices,
-                    ring: sampledGlow ? sceneRingVertices : ringVertices,
+                    disk: clickEmitsBloom ? (sampledGlow ? sceneDiskVertices : diskVertices) : [],
+                    ring: clickEmitsBloom ? (sampledGlow ? sceneRingVertices : ringVertices) : [],
                     triangle: [],
-                    trail: sampledGlow ? sceneTrailVertices : trailVertices,
+                    trail: trailEmitsBloom ? (sampledGlow ? sceneTrailVertices : trailVertices) : [],
                     encoder: encoder,
                     sceneTarget: true
                 )
                 encoder.endEncoding()
             }
 
-            // Prefilter bright energy, downsample, upsample.
-            renderPrefilter(source: hdr, dest: bloomDownTextures[0], commandBuffer: commandBuffer)
-            for i in 1..<bloomLevelCount {
-                renderDownsample(source: bloomDownTextures[i - 1], dest: bloomDownTextures[i], commandBuffer: commandBuffer)
-            }
-            let last = bloomLevelCount - 1
-            if let blit = commandBuffer.makeBlitCommandEncoder() {
-                blit.copy(from: bloomDownTextures[last], to: bloomUpTextures[last])
-                blit.endEncoding()
-            }
-            if bloomLevelCount >= 2 {
-                for i in stride(from: bloomLevelCount - 2, through: 0, by: -1) {
-                    renderUpsample(
-                        coarse: bloomUpTextures[i + 1],
-                        fine: bloomDownTextures[i],
-                        dest: bloomUpTextures[i],
-                        commandBuffer: commandBuffer
-                    )
-                }
+            if let compute = commandBuffer.makeComputeCommandEncoder() {
+                encodeBloomCompute(hdr: hdr, encoder: compute)
+                compute.endEncoding()
+                finalBloomTexture = (bloomLevelCount >= 2 && !bloomUpTextures.isEmpty)
+                    ? bloomUpTextures[0]
+                    : bloomDownTextures[0]
+                bloomRendered = finalBloomTexture != nil
             }
         }
 
-        // 2) Always draw the core effect directly to the window, then add the
-        //    final bloom pyramid on top.
-        guard let renderPassDescriptor = view.currentRenderPassDescriptor,
-              let drawable = view.currentDrawable,
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
+        // 2) Draw the core effect directly to the window drawable, then add the
+        //    final bloom pyramid on top over only the tight halo bounding quad.
+        //    Avoid view.currentRenderPassDescriptor (which allocates depth/MS/descriptor churn).
+        guard let drawable = view.currentDrawable else {
             return
         }
+        let renderPassDescriptor = screenPassDescriptor
+        renderPassDescriptor.colorAttachments[0].texture = drawable.texture
         renderPassDescriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         renderPassDescriptor.colorAttachments[0].loadAction = .clear
         renderPassDescriptor.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
+            return
+        }
 
         encoder.setVertexBytes(&viewportSize, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
 
-        // Sharp core. Skipped in BA_BLOOM_DEBUG_VIEW so only the raw glow shows.
-        if !bloomDebugView {
+        // Sharp core. Skipped when empty (clear-only frame) or in BA_BLOOM_DEBUG_VIEW.
+        if hasContent && !bloomDebugView {
             drawParticles(
                 disk: diskVertices,
                 ring: ringVertices,
@@ -645,8 +641,12 @@ final class Renderer: NSObject, MTKViewDelegate {
             )
         }
 
-        if bloomEnabled, hasContent, let finalBloom = bloomUpTextures.first, let hdrScene = hdrSceneTexture {
+        if bloomRendered,
+           let finalBloom = finalBloomTexture,
+           let hdrScene = hdrSceneTexture,
+           populateBloomQuadNDC(includeClick: clickEmitsBloom, includeTrail: trailEmitsBloom) {
             encoder.setRenderPipelineState(bloomAddPipeline)
+            encoder.setVertexBytes(&bloomQuadNDC, length: MemoryLayout<SIMD2<Float>>.stride * 6, index: 0)
             encoder.setFragmentTexture(finalBloom, index: 0)
             encoder.setFragmentTexture(hdrScene, index: 1)
             encoder.setFragmentSamplerState(sampler, index: 0)
@@ -674,7 +674,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.setFragmentBytes(&bloomOuter, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
             var bloomTintMix = colorCache.bloomTintMix
             encoder.setFragmentBytes(&bloomTintMix, length: MemoryLayout<Float>.size, index: 5)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
 
         encoder.endEncoding()
@@ -687,66 +687,153 @@ final class Renderer: NSObject, MTKViewDelegate {
         commandBuffer.commit()
     }
 
-    private func renderPrefilter(source: MTLTexture, dest: MTLTexture, commandBuffer: MTLCommandBuffer) {
-        let pass = prefilterPassDescriptor
-        pass.colorAttachments[0].texture = dest
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setRenderPipelineState(prefilterPipeline)
-        encoder.setFragmentTexture(source, index: 0)
-        encoder.setFragmentSamplerState(sampler, index: 0)
-        var texel = SIMD2<Float>(1.0 / Float(source.width), 1.0 / Float(source.height))
-        encoder.setFragmentBytes(&texel, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+    private var bloomQuadNDC: [SIMD2<Float>] = [SIMD2<Float>](repeating: .zero, count: 6)
+
+    private func populateBloomQuadNDC(includeClick: Bool, includeTrail: Bool) -> Bool {
+        var minX = Float.greatestFiniteMagnitude
+        var minY = Float.greatestFiniteMagnitude
+        var maxX = -Float.greatestFiniteMagnitude
+        var maxY = -Float.greatestFiniteMagnitude
+        var found = false
+
+        if includeClick {
+            for v in diskVertices {
+                let x = v.posUV.x
+                let y = v.posUV.y
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+                found = true
+            }
+            for v in ringVertices {
+                let x = v.a.x
+                let y = v.a.y
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+                found = true
+            }
+        }
+        if includeTrail {
+            for v in trailVertices {
+                let x = v.posUV.x
+                let y = v.posUV.y
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+                found = true
+            }
+        }
+        guard found, viewportSize.x > 0, viewportSize.y > 0 else { return false }
+
+        let bloomWidth = max(Int(sceneSize.width), 1)
+        let pointsPerBloomTexel = max(viewportSize.x / Float(bloomWidth), 1.0)
+        let haloMarginPt = Float(1 << min(bloomLevelCount + 1, 12)) * 2.5 * pointsPerBloomTexel + 32.0
+
+        minX = max(0, minX - haloMarginPt)
+        minY = max(0, minY - haloMarginPt)
+        maxX = min(viewportSize.x, maxX + haloMarginPt)
+        maxY = min(viewportSize.y, maxY + haloMarginPt)
+        guard maxX > minX, maxY > minY else { return false }
+
+        let x0 = (minX / viewportSize.x) * 2.0 - 1.0
+        let x1 = (maxX / viewportSize.x) * 2.0 - 1.0
+        let y0 = (minY / viewportSize.y) * 2.0 - 1.0
+        let y1 = (maxY / viewportSize.y) * 2.0 - 1.0
+
+        bloomQuadNDC[0] = SIMD2(x0, y0)
+        bloomQuadNDC[1] = SIMD2(x1, y0)
+        bloomQuadNDC[2] = SIMD2(x1, y1)
+        bloomQuadNDC[3] = SIMD2(x0, y0)
+        bloomQuadNDC[4] = SIMD2(x1, y1)
+        bloomQuadNDC[5] = SIMD2(x0, y1)
+        return true
+    }
+
+    private func dispatchCompute2D(
+        pipeline: MTLComputePipelineState,
+        width: Int,
+        height: Int,
+        encoder: MTLComputeCommandEncoder
+    ) {
+        let tgW = 8
+        let tgH = 8
+        let groups = MTLSize(
+            width: max(1, (width + tgW - 1) / tgW),
+            height: max(1, (height + tgH - 1) / tgH),
+            depth: 1
+        )
+        encoder.setComputePipelineState(pipeline)
+        encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1))
+    }
+
+    private func encodeBloomCompute(hdr: MTLTexture, encoder: MTLComputeCommandEncoder) {
+        let down0 = bloomDownTextures[0]
+        encoder.setTexture(hdr, index: 0)
+        encoder.setTexture(down0, index: 1)
+        encoder.setSamplerState(sampler, index: 0)
+        var texels = SIMD4<Float>(
+            1.0 / Float(max(hdr.width, 1)),
+            1.0 / Float(max(hdr.height, 1)),
+            1.0 / Float(max(down0.width, 1)),
+            1.0 / Float(max(down0.height, 1))
+        )
+        encoder.setBytes(&texels, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         let linearThreshold = Renderer.gammaToLinearUnit(settings.bloomThreshold)
-        let knee = linearThreshold * 0.0 + 0.00001
+        let knee: Float = 0.00001
         var thresholdVec = SIMD4<Float>(
             linearThreshold,
             linearThreshold - knee,
             knee * 2.0,
             0.25 / knee
         )
-        encoder.setFragmentBytes(&thresholdVec, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-        var clampValue: Float = 65504.0
-        encoder.setFragmentBytes(&clampValue, length: MemoryLayout<Float>.size, index: 2)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-    }
+        encoder.setBytes(&thresholdVec, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        var clampValue: Float = 64000.0
+        encoder.setBytes(&clampValue, length: MemoryLayout<Float>.size, index: 2)
+        dispatchCompute2D(pipeline: prefilterPipeline, width: down0.width, height: down0.height, encoder: encoder)
 
-    private func renderDownsample(source: MTLTexture, dest: MTLTexture, commandBuffer: MTLCommandBuffer) {
-        let pass = downsamplePassDescriptor
-        pass.colorAttachments[0].texture = dest
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setRenderPipelineState(downsamplePipeline)
-        encoder.setFragmentTexture(source, index: 0)
-        encoder.setFragmentSamplerState(sampler, index: 0)
-        var texel = SIMD2<Float>(1.0 / Float(source.width), 1.0 / Float(source.height))
-        encoder.setFragmentBytes(&texel, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-    }
+        for i in 1..<bloomLevelCount {
+            encoder.memoryBarrier(scope: .textures)
+            let src = bloomDownTextures[i - 1]
+            let dst = bloomDownTextures[i]
+            encoder.setTexture(src, index: 0)
+            encoder.setTexture(dst, index: 1)
+            encoder.setSamplerState(sampler, index: 0)
+            var dsTexels = SIMD4<Float>(
+                1.0 / Float(max(src.width, 1)),
+                1.0 / Float(max(src.height, 1)),
+                1.0 / Float(max(dst.width, 1)),
+                1.0 / Float(max(dst.height, 1))
+            )
+            encoder.setBytes(&dsTexels, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            dispatchCompute2D(pipeline: downsamplePipeline, width: dst.width, height: dst.height, encoder: encoder)
+        }
 
-    private func renderUpsample(coarse: MTLTexture, fine: MTLTexture, dest: MTLTexture, commandBuffer: MTLCommandBuffer) {
-        let pass = upsamplePassDescriptor
-        pass.colorAttachments[0].texture = dest
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setRenderPipelineState(upsamplePipeline)
-        encoder.setFragmentTexture(coarse, index: 0)
-        encoder.setFragmentTexture(fine, index: 1)
-        encoder.setFragmentSamplerState(sampler, index: 0)
-        var texel = SIMD2<Float>(1.0 / Float(coarse.width), 1.0 / Float(coarse.height))
-        encoder.setFragmentBytes(&texel, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        var sampleScale = bloomSampleScale
-        encoder.setFragmentBytes(&sampleScale, length: MemoryLayout<Float>.size, index: 1)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
+        if bloomLevelCount >= 2 {
+            var sampleScale = bloomSampleScale
+            for i in stride(from: bloomLevelCount - 2, through: 0, by: -1) {
+                encoder.memoryBarrier(scope: .textures)
+                let coarse = (i == bloomLevelCount - 2) ? bloomDownTextures[bloomLevelCount - 1] : bloomUpTextures[i + 1]
+                let fine = bloomDownTextures[i]
+                let dest = bloomUpTextures[i]
+                encoder.setTexture(coarse, index: 0)
+                encoder.setTexture(fine, index: 1)
+                encoder.setTexture(dest, index: 2)
+                encoder.setSamplerState(sampler, index: 0)
+                var usTexels = SIMD4<Float>(
+                    1.0 / Float(max(coarse.width, 1)),
+                    1.0 / Float(max(coarse.height, 1)),
+                    1.0 / Float(max(dest.width, 1)),
+                    1.0 / Float(max(dest.height, 1))
+                )
+                encoder.setBytes(&usTexels, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                encoder.setBytes(&sampleScale, length: MemoryLayout<Float>.size, index: 1)
+                dispatchCompute2D(pipeline: upsamplePipeline, width: dest.width, height: dest.height, encoder: encoder)
+            }
+        }
     }
 
     private func drawParticles(
@@ -910,7 +997,6 @@ final class Renderer: NSObject, MTKViewDelegate {
                 uvMax: SIMD2(1, 1),
                 color: material,
                 particleAlpha: alpha * settings.clickDiskOpacity,
-                coverageFactor: 1,
                 to: &vertices
             )
         }
@@ -1023,7 +1109,6 @@ final class Renderer: NSObject, MTKViewDelegate {
                     uvMax: SIMD2(1, 1),
                     color: material,
                     particleAlpha: alpha * settings.triangleOpacity,
-                    coverageFactor: 1,
                     to: &svgs[id, default: []]
                 )
                 continue
@@ -1041,7 +1126,6 @@ final class Renderer: NSObject, MTKViewDelegate {
                 uvMax: SIMD2<Float>(uMax, 1),
                 color: material,
                 particleAlpha: alpha * settings.triangleOpacity,
-                coverageFactor: 1,
                 to: &triangles
             )
         }
@@ -1211,10 +1295,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         for s in 1..<trailSlices.count {
             let a = trailSlices[s - 1]
             let b = trailSlices[s]
-            let v0 = TexturedVertex(position: a.left, uv: SIMD2(a.u, 1), color: a.color, particleAlpha: a.alpha, coverageFactor: 1)
-            let v1 = TexturedVertex(position: b.left, uv: SIMD2(b.u, 1), color: b.color, particleAlpha: b.alpha, coverageFactor: 1)
-            let v2 = TexturedVertex(position: b.right, uv: SIMD2(b.u, 0), color: b.color, particleAlpha: b.alpha, coverageFactor: 1)
-            let v3 = TexturedVertex(position: a.right, uv: SIMD2(a.u, 0), color: a.color, particleAlpha: a.alpha, coverageFactor: 1)
+            let v0 = TexturedVertex(position: a.left, uv: SIMD2(a.u, 1), color: a.color, particleAlpha: a.alpha)
+            let v1 = TexturedVertex(position: b.left, uv: SIMD2(b.u, 1), color: b.color, particleAlpha: b.alpha)
+            let v2 = TexturedVertex(position: b.right, uv: SIMD2(b.u, 0), color: b.color, particleAlpha: b.alpha)
+            let v3 = TexturedVertex(position: a.right, uv: SIMD2(a.u, 0), color: a.color, particleAlpha: a.alpha)
             vertices.append(v0)
             vertices.append(v1)
             vertices.append(v2)
@@ -1230,9 +1314,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func appendTrailCap(slice: TrailSlice, pointingForward: Bool, to vertices: inout [TexturedVertex]) {
         let half = simd_length(slice.left - slice.center)
         let tip = slice.center + slice.tangent * half * (pointingForward ? 1 : -1)
-        let c0 = TexturedVertex(position: slice.left, uv: SIMD2(slice.u, 1), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
-        let c1 = TexturedVertex(position: tip, uv: SIMD2(slice.u, 0.5), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
-        let c2 = TexturedVertex(position: slice.right, uv: SIMD2(slice.u, 0), color: slice.color, particleAlpha: slice.alpha, coverageFactor: 1)
+        let c0 = TexturedVertex(position: slice.left, uv: SIMD2(slice.u, 1), color: slice.color, particleAlpha: slice.alpha)
+        let c1 = TexturedVertex(position: tip, uv: SIMD2(slice.u, 0.5), color: slice.color, particleAlpha: slice.alpha)
+        let c2 = TexturedVertex(position: slice.right, uv: SIMD2(slice.u, 0), color: slice.color, particleAlpha: slice.alpha)
         vertices.append(c0)
         vertices.append(c1)
         vertices.append(c2)
@@ -1323,7 +1407,6 @@ final class Renderer: NSObject, MTKViewDelegate {
         uvMax: SIMD2<Float>,
         color: SIMD3<Float>,
         particleAlpha: Float,
-        coverageFactor: Float,
         to vertices: inout [TexturedVertex]
     ) {
         let half = size * 0.5
@@ -1336,10 +1419,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         let p2 = center + SIMD2(hc - hs, hs + hc)
         let p3 = center + SIMD2(-hc - hs, -hs + hc)
 
-        let v0 = TexturedVertex(position: p0, uv: SIMD2(uvMin.x, uvMin.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
-        let v1 = TexturedVertex(position: p1, uv: SIMD2(uvMax.x, uvMin.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
-        let v2 = TexturedVertex(position: p2, uv: SIMD2(uvMax.x, uvMax.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
-        let v3 = TexturedVertex(position: p3, uv: SIMD2(uvMin.x, uvMax.y), color: color, particleAlpha: particleAlpha, coverageFactor: coverageFactor)
+        let v0 = TexturedVertex(position: p0, uv: SIMD2(uvMin.x, uvMin.y), color: color, particleAlpha: particleAlpha)
+        let v1 = TexturedVertex(position: p1, uv: SIMD2(uvMax.x, uvMin.y), color: color, particleAlpha: particleAlpha)
+        let v2 = TexturedVertex(position: p2, uv: SIMD2(uvMax.x, uvMax.y), color: color, particleAlpha: particleAlpha)
+        let v3 = TexturedVertex(position: p3, uv: SIMD2(uvMin.x, uvMax.y), color: color, particleAlpha: particleAlpha)
 
         vertices.append(v0)
         vertices.append(v1)
@@ -1359,55 +1442,50 @@ final class Renderer: NSObject, MTKViewDelegate {
         coverageOpacity: Float,
         to vertices: inout [RingVertex]
     ) {
-        let bands = BAEffect.rings.radialSamples
-        let segments = BAEffect.rings.arcSamples
-        let innerEdge = radius - width * 0.5
-        let bandWidth = width / Float(bands)
+        let innerEdge = max(0, radius - width * 0.5)
+        let outerEdge = innerEdge + max(width, 0.001)
+        let extent = outerEdge + 1.0
         let uvMin = BAEffect.rings.textureUvMin
         let uvMax = BAEffect.rings.textureUvMax
         let uvSpan = uvMax - uvMin
         let direction: Float = BAEffect.rings.dissolveDirection >= 0 ? 1 : -1
 
-        ringCosSin.removeAll(keepingCapacity: true)
-        for segment in 0...segments {
-            let angle = rotation + Float(segment) / Float(segments) * 2 * .pi
-            ringCosSin.append((cos(angle), sin(angle)))
-        }
+        let l0 = SIMD2<Float>(-extent, -extent)
+        let l1 = SIMD2<Float>(extent, -extent)
+        let l2 = SIMD2<Float>(extent, extent)
+        let l3 = SIMD2<Float>(-extent, extent)
 
-        vertices.reserveCapacity(vertices.count + bands * segments * 6)
-        for band in 0..<bands {
-            let innerRadius = innerEdge + bandWidth * Float(band)
-            let outerRadius = innerEdge + bandWidth * Float(band + 1)
-            let innerV = uvMin + uvSpan * Float(band) / Float(bands)
-            let outerV = uvMin + uvSpan * Float(band + 1) / Float(bands)
+        let v0 = RingVertex(
+            position: center + l0, localPos: l0,
+            innerEdge: innerEdge, outerEdge: outerEdge, rotation: rotation, direction: direction,
+            color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity,
+            uvMin: uvMin, uvSpan: uvSpan
+        )
+        let v1 = RingVertex(
+            position: center + l1, localPos: l1,
+            innerEdge: innerEdge, outerEdge: outerEdge, rotation: rotation, direction: direction,
+            color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity,
+            uvMin: uvMin, uvSpan: uvSpan
+        )
+        let v2 = RingVertex(
+            position: center + l2, localPos: l2,
+            innerEdge: innerEdge, outerEdge: outerEdge, rotation: rotation, direction: direction,
+            color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity,
+            uvMin: uvMin, uvSpan: uvSpan
+        )
+        let v3 = RingVertex(
+            position: center + l3, localPos: l3,
+            innerEdge: innerEdge, outerEdge: outerEdge, rotation: rotation, direction: direction,
+            color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity,
+            uvMin: uvMin, uvSpan: uvSpan
+        )
 
-            for segment in 0..<segments {
-                let (c0, s0) = ringCosSin[segment]
-                let (c1, s1) = ringCosSin[segment + 1]
-
-                let innerStart = center + SIMD2(c0 * innerRadius, s0 * innerRadius)
-                let innerEnd = center + SIMD2(c1 * innerRadius, s1 * innerRadius)
-                let outerStart = center + SIMD2(c0 * outerRadius, s0 * outerRadius)
-                let outerEnd = center + SIMD2(c1 * outerRadius, s1 * outerRadius)
-
-                let progress0 = Float(segment) / Float(segments)
-                let progress1 = Float(segment + 1) / Float(segments)
-                let u0 = uvMin + uvSpan * (direction > 0 ? progress0 : 1 - progress0)
-                let u1 = uvMin + uvSpan * (direction > 0 ? progress1 : 1 - progress1)
-
-                let v00 = RingVertex(position: innerStart, uv: SIMD2(u0, innerV), color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity)
-                let v01 = RingVertex(position: innerEnd, uv: SIMD2(u1, innerV), color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity)
-                let v11 = RingVertex(position: outerEnd, uv: SIMD2(u1, outerV), color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity)
-                let v10 = RingVertex(position: outerStart, uv: SIMD2(u0, outerV), color: color, dissolveThreshold: dissolveThreshold, coverageOpacity: coverageOpacity)
-
-                vertices.append(v00)
-                vertices.append(v01)
-                vertices.append(v11)
-                vertices.append(v00)
-                vertices.append(v11)
-                vertices.append(v10)
-            }
-        }
+        vertices.append(v0)
+        vertices.append(v1)
+        vertices.append(v2)
+        vertices.append(v0)
+        vertices.append(v2)
+        vertices.append(v3)
     }
 
     private func bindVertexBuffer<T>(_ vertices: [T], encoder: MTLRenderCommandEncoder) {
@@ -1471,20 +1549,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         scale = Float(max(bounds.height, 1)) / BAEffect.referenceHeight
         particleSystem.setViewportHeight(bounds.height)
 
-        var pixelSize = view.drawableSize
-        if pixelSize.width <= 0 || pixelSize.height <= 0 {
-            let backing = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-            pixelSize = CGSize(width: bounds.width * backing, height: bounds.height * backing)
-        }
-        guard pixelSize.width > 0, pixelSize.height > 0 else { return }
+        guard bounds.width > 0, bounds.height > 0 else { return }
 
-        // Bloom is soft, so render it at reduced resolution to cut memory/GPU
-        // cost (0.5x native normally, 0.25x under GPU pressure).
-        let bloomWidth = max(1, Int(pixelSize.width * bloomResolutionScale))
-        let bloomHeight = max(1, Int(pixelSize.height * bloomResolutionScale))
+        // Bloom is soft, so base dimensions on logical points (0.5x normally,
+        // 0.25x under GPU pressure) rather than native Retina pixels. Textures are
+        // allocated lazily only when a frame actually emits bloom.
+        let bloomWidth = max(1, Int(bounds.width * bloomResolutionScale))
+        let bloomHeight = max(1, Int(bounds.height * bloomResolutionScale))
 
         // Original MXFinalBloom: iterations and sampleScale come from the
-        // diffusion parameter and the starting (half-res) texture size.
+        // diffusion parameter and the starting texture size.
         let maxSize = Double(max(bloomWidth, bloomHeight))
         let logSize = log2(max(maxSize, 1.0))
         let logIterations = logSize + Double(settings.bloomDiffusion) - 10.0
@@ -1497,14 +1571,28 @@ final class Renderer: NSObject, MTKViewDelegate {
         bloomLevelCount = iterations
         bloomSampleScale = Float(0.5 + logIterations - iterationFloor)
 
-        if hdrSceneTexture != nil && !bloomDownTextures.isEmpty &&
-            sceneSize.width == CGFloat(bloomWidth) && sceneSize.height == CGFloat(bloomHeight) {
-            return
+        let targetSize = CGSize(width: bloomWidth, height: bloomHeight)
+        if sceneSize != targetSize || bloomDownTextures.count != bloomLevelCount {
+            sceneSize = targetSize
+            hdrSceneTexture = nil
+            bloomDownTextures.removeAll()
+            bloomUpTextures.removeAll()
+        }
+    }
+
+    private func ensureBloomTextures() -> Bool {
+        let bloomWidth = Int(sceneSize.width)
+        let bloomHeight = Int(sceneSize.height)
+        guard bloomWidth > 0, bloomHeight > 0 else { return false }
+        let neededUp = max(0, bloomLevelCount - 1)
+        if hdrSceneTexture != nil,
+           bloomDownTextures.count == bloomLevelCount,
+           bloomUpTextures.count == neededUp {
+            return true
         }
 
-        sceneSize = CGSize(width: bloomWidth, height: bloomHeight)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba16Float,
+            pixelFormat: bloomPixelFormat,
             width: bloomWidth,
             height: bloomHeight,
             mipmapped: false
@@ -1517,20 +1605,25 @@ final class Renderer: NSObject, MTKViewDelegate {
         bloomUpTextures.removeAll()
         var w = bloomWidth
         var h = bloomHeight
-        for _ in 0..<bloomLevelCount {
+        for level in 0..<bloomLevelCount {
             let levelDesc = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .rgba16Float,
+                pixelFormat: bloomPixelFormat,
                 width: w,
                 height: h,
                 mipmapped: false
             )
             levelDesc.storageMode = .private
-            levelDesc.usage = [.renderTarget, .shaderRead]
-            bloomDownTextures.append(device.makeTexture(descriptor: levelDesc)!)
-            bloomUpTextures.append(device.makeTexture(descriptor: levelDesc)!)
+            levelDesc.usage = [.shaderRead, .shaderWrite]
+            guard let downTex = device.makeTexture(descriptor: levelDesc) else { return false }
+            bloomDownTextures.append(downTex)
+            if level < bloomLevelCount - 1 {
+                guard let upTex = device.makeTexture(descriptor: levelDesc) else { return false }
+                bloomUpTextures.append(upTex)
+            }
             w = max(1, w / 2)
             h = max(1, h / 2)
         }
+        return hdrSceneTexture != nil && bloomDownTextures.count == bloomLevelCount && bloomUpTextures.count == neededUp
     }
 
     // MARK: - Helpers
@@ -1680,12 +1773,18 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// is restored to ~24 via trailBloomStrength.
     private static let trailMaterialIntensity: Float = 6.0
 
+    private static let srgbToLinearLUT: [Float] = (0...256).map { i in
+        let c = min(max(Float(i) / 255.0, 0), 1)
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
     private static func srgbToLinear(_ value: Float) -> Float {
-        let c = min(max(value / 255.0, 0), 1)
-        if c <= 0.04045 {
-            return c / 12.92
-        }
-        return pow((c + 0.055) / 1.055, 2.4)
+        let clamped = min(max(value, 0), 255)
+        let idx = Int(clamped)
+        let frac = clamped - Float(idx)
+        let a = srgbToLinearLUT[idx]
+        let b = srgbToLinearLUT[idx + 1]
+        return a + (b - a) * frac
     }
 
     /// Unity's GammaToLinearSpace for a normalized [0,1] sRGB value.

@@ -3,6 +3,7 @@ import AppKit
 import simd
 import Darwin
 import CoreGraphics
+import Metal
 
 // Minimal assertion harness (kept dependency-free to match the project's
 // raw-swiftc build style). Run via ./test.sh.
@@ -489,10 +490,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.8.2", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 8, 2], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.8.1") == 1, "1.8.2 is after 1.8.1")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.8.2 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "2.0.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 0, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.8.2") == 1, "2.0.0 is after 1.8.2")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.0.0 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -1844,6 +1845,82 @@ func testClickShardSpreadAndLifetime() {
     expect(!psTrail.shards.isEmpty, "trail shards spawn even when click spread = 0")
 }
 
+func testPerformanceRefactorPipelinesAndMonitors() {
+    expect(MemoryLayout<TexturedVertex>.stride == 32, "TexturedVertex stride compacted to 32 bytes")
+
+    // PID-diffing capture process scan (two back-to-back scans exercise cache warm-up + reuse).
+    let scMonitor = ScreenshotUIMonitor()
+    let scan1 = scMonitor.scanCaptureProcesses()
+    let scan2 = scMonitor.scanCaptureProcesses()
+    expect(scan1.cliRunning == scan2.cliRunning && scan1.uiRunning == scan2.uiRunning, "scanCaptureProcesses returns consistent state across cached passes")
+    expect(
+        ScreenshotUIMonitor.detectCaptureProcesses(in: ["Finder", "screencaptureui", "screencapture"]) == (true, true),
+        "detectCaptureProcesses identifies both capture agents"
+    )
+
+    // MouseMonitor motion wake transitions.
+    let mouseMonitor = MouseMonitor()
+    expect(mouseMonitor.currentMotionWakeMode == .off, "MouseMonitor starts with motionWakeMode = .off")
+    mouseMonitor.start(motionWakeMode: .moveAndDrag)
+    expect(mouseMonitor.currentMotionWakeMode == .moveAndDrag, "MouseMonitor transitions to .moveAndDrag")
+    mouseMonitor.setMotionWakeMode(.dragOnly)
+    expect(mouseMonitor.currentMotionWakeMode == .dragOnly, "MouseMonitor transitions to .dragOnly")
+    mouseMonitor.setMotionWakeMode(.off)
+    expect(mouseMonitor.currentMotionWakeMode == .off, "MouseMonitor transitions to .off")
+    mouseMonitor.stop()
+
+    // Lazy SettingsPanelController construction does not show or crash.
+    let lazyPanel = SettingsPanelController(store: SettingsStore(), updateManager: UpdateManager())
+    expect(!lazyPanel.isVisible, "lazy SettingsPanelController stays hidden until show()")
+
+    // Metal shader & compute bloom pipelines compile cleanly on the live GPU.
+    if let device = MTLCreateSystemDefaultDevice() {
+        let library = try? device.makeLibrary(source: ShaderSource.source, options: nil)
+        expect(library != nil, "Metal ShaderSource compiles cleanly")
+        if let library {
+            let fnNames = [
+                "textured_vertex", "ring_vertex", "bloom_quad_vertex",
+                "disk_fragment", "ring_fragment", "triangle_fragment",
+                "svg_fragment", "trail_fragment", "trail_scene_fragment",
+                "disk_scene_fragment", "ring_scene_fragment", "bloom_add_fragment",
+                "prefilter_kernel", "downsample_kernel", "upsample_kernel"
+            ]
+            for name in fnNames {
+                expect(library.makeFunction(name: name) != nil, "Metal function \(name) present")
+            }
+            for kernel in ["prefilter_kernel", "downsample_kernel", "upsample_kernel"] {
+                if let fn = library.makeFunction(name: kernel) {
+                    let pso = try? device.makeComputePipelineState(function: fn)
+                    expect(pso != nil, "Compute pipeline \(kernel) compiles")
+                }
+            }
+            if let rv = library.makeFunction(name: "ring_vertex"),
+               let rf = library.makeFunction(name: "ring_fragment"),
+               let rsf = library.makeFunction(name: "ring_scene_fragment"),
+               let bqv = library.makeFunction(name: "bloom_quad_vertex"),
+               let baf = library.makeFunction(name: "bloom_add_fragment") {
+                let d1 = MTLRenderPipelineDescriptor()
+                d1.vertexFunction = rv
+                d1.fragmentFunction = rf
+                d1.colorAttachments[0].pixelFormat = .bgra8Unorm
+                expect((try? device.makeRenderPipelineState(descriptor: d1)) != nil, "Analytic ring window pipeline compiles")
+
+                let d2 = MTLRenderPipelineDescriptor()
+                d2.vertexFunction = rv
+                d2.fragmentFunction = rsf
+                d2.colorAttachments[0].pixelFormat = .rg11b10Float
+                expect((try? device.makeRenderPipelineState(descriptor: d2)) != nil, "Analytic ring rg11b10Float scene pipeline compiles")
+
+                let d3 = MTLRenderPipelineDescriptor()
+                d3.vertexFunction = bqv
+                d3.fragmentFunction = baf
+                d3.colorAttachments[0].pixelFormat = .bgra8Unorm
+                expect((try? device.makeRenderPipelineState(descriptor: d3)) != nil, "Bounded bloom_add pipeline compiles")
+            }
+        }
+    }
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -1868,6 +1945,7 @@ testScreenshotUIMonitor()
 testSingleInstanceLock()
 testClickButtonColorAndHoldFeatures()
 testClickShardSpreadAndLifetime()
+testPerformanceRefactorPipelinesAndMonitors()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

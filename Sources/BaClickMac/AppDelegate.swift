@@ -55,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Single source of truth for settings (management panel + renderer).
     let store = SettingsStore()
+    /// Plain value-type snapshot of `store.model` so hot paths (`renderTick`,
+    /// `MouseMonitor` callbacks) never pay `Combine.@Published` dynamic-cast tax.
+    private var cachedSettings = FXSettings()
     /// GitHub update check + self-update (wired into the panel).
     let updateManager = UpdateManager()
     /// Battery saver: tracks AC/battery so effects can pause on battery.
@@ -140,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             bail("Metal is not supported on this Mac")
         }
 
+        cachedSettings = store.model
         overlays = makeOverlays(device: device)
         overlayScreenFrames = overlays.map(\.screenFrame)
         guard let primaryOverlay = overlays.first else {
@@ -156,8 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // to the renderer immediately and (if the render timer is running)
         // restarts it at the new refresh rate.
         settingsPanel = SettingsPanelController(store: store, updateManager: updateManager)
-        currentRenderInterval = 1.0 / Double(max(1, store.model.refreshRate))
-        L10n.language = L10n.Language(rawValue: store.model.language) ?? .system
+        currentRenderInterval = 1.0 / Double(max(1, cachedSettings.refreshRate))
+        L10n.language = L10n.Language(rawValue: cachedSettings.language) ?? .system
 
         // Repeated launches cannot start a second instance (SingleInstance
         // refuses the lock); they post this notification before exiting.
@@ -184,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshListedAppBlock()
 
         // Auto update check shortly after launch (opt-out; throttled + silent).
-        if store.model.autoUpdateCheck {
+        if cachedSettings.autoUpdateCheck {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 self?.updateManager.autoCheckIfDue()
             }
@@ -322,12 +326,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.addClick(at: point, button: .left)
         }
         monitor.onRightMouseDown = { [weak self] point in
-            guard let self, self.acceptsEffectInput, self.store.model.rightClickEnabled else { return }
+            guard let self, self.acceptsEffectInput, self.cachedSettings.rightClickEnabled else { return }
             self.startRenderTimer()
             self.addClick(at: point, button: .right)
         }
         monitor.onMiddleMouseDown = { [weak self] point in
-            guard let self, self.acceptsEffectInput, self.store.model.middleClickEnabled else { return }
+            guard let self, self.acceptsEffectInput, self.cachedSettings.middleClickEnabled else { return }
             self.startRenderTimer()
             self.addClick(at: point, button: .middle)
         }
@@ -340,12 +344,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // are enabled without holding a button.
             guard let self,
                   self.acceptsEffectInput,
-                  self.store.model.trailAlwaysVisible || !self.store.model.shardsOnlyWhenHolding else {
+                  self.cachedSettings.trailAlwaysVisible || !self.cachedSettings.shardsOnlyWhenHolding else {
                 return
             }
             self.startRenderTimer()
         }
-        monitor.start()
+        monitor.start(motionWakeMode: desiredIdleMotionWakeMode())
         mouseMonitor = monitor
 
         // BA_CLICK_LOOP=1 auto-spawns a click at screen center every 0.9s so
@@ -440,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func applySettingsToRenderers() {
-        overlays.forEach { $0.renderer.applySettings(store.model) }
+        overlays.forEach { $0.renderer.applySettings(cachedSettings) }
     }
 
     /// Feed a click (global point) to the overlay that owns that display.
@@ -458,8 +462,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func heldClickButton() -> ClickButton? {
         let pressed = NSEvent.pressedMouseButtons
         if (pressed & 0b001) != 0 { return .left }
-        if (pressed & 0b010) != 0, store.model.rightClickEnabled { return .right }
-        if (pressed & 0b100) != 0, store.model.middleClickEnabled { return .middle }
+        if (pressed & 0b010) != 0, cachedSettings.rightClickEnabled { return .right }
+        if (pressed & 0b100) != 0, cachedSettings.middleClickEnabled { return .middle }
         return nil
     }
 
@@ -524,6 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateOverlayGeometry()
         lastSampledMouseLocation = NSEvent.mouseLocation
         startRenderTimer()
+        syncMotionWakeMonitor()
         for overlay in overlays {
             overlay.window.orderFrontRegardless()
         }
@@ -612,8 +617,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// toggle is on, AC power (desktops without a battery always count as AC).
     /// Also paused while any app in the disable-list is running.
     private var effectsAllowed: Bool {
-        store.model.enabled
-            && (!store.model.powerConnectedOnly || onACPower)
+        cachedSettings.enabled
+            && (!cachedSettings.powerConnectedOnly || onACPower)
             && !listedAppBlocked
     }
 
@@ -630,6 +635,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Apply the current settings and refresh the render loop. Called on any
     /// settings change and on power-state changes (battery saver).
     private func applyCurrentSettings() {
+        cachedSettings = store.model
         listedAppBlocked = listedAppsAreRunning()
         applySettingsToRenderers()
         syncRenderTimer()
@@ -637,10 +643,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastSampledMouseLocation = nil
             overlays.forEach { $0.renderer.particleSystem.clear() }
         }
+        syncMotionWakeMonitor()
     }
 
     private func listedAppsAreRunning() -> Bool {
-        let listed = store.model.disabledApps
+        let listed = cachedSettings.disabledApps
         guard !listed.isEmpty else { return false }
         var listedPaths: [String] = []
         for item in listed {
@@ -677,6 +684,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Power saving: the loop stops itself as soon as nothing is on screen
     /// (idle -> zero GPU work). Clicks / mouse moves / the click-loop wake it
     /// up again.
+    private func desiredIdleMotionWakeMode() -> MouseMonitor.MotionWakeMode {
+        guard acceptsEffectInput, renderDisplayLink == nil else {
+            return .off
+        }
+        if cachedSettings.trailAlwaysVisible || !cachedSettings.shardsOnlyWhenHolding {
+            return .moveAndDrag
+        }
+        return .dragOnly
+    }
+
+    private func syncMotionWakeMonitor() {
+        mouseMonitor?.setMotionWakeMode(desiredIdleMotionWakeMode())
+    }
+
     private func startRenderTimer() {
         // The built-in screenshot tool is on screen: keep the overlays out
         // until it closes, even if a mouse event or Space change tries to wake
@@ -684,15 +705,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !screenshotUIMonitor.isActive, !fullscreenHidden else { return }
         guard renderDisplayLink == nil, let overlayView = overlays.first?.view else { return }
         overlays.forEach { $0.view.isPaused = true }
+        drawStalenessEMA = 0
+        lastOverlayDrawTime = 0
         let link = overlayView.displayLink(target: self, selector: #selector(renderTick))
-        link.preferredFrameRateRange = frameRateRange(for: store.model.refreshRate)
+        link.preferredFrameRateRange = frameRateRange(for: cachedSettings.refreshRate)
         link.add(to: .main, forMode: .common)
         renderDisplayLink = link
+        mouseMonitor?.setMotionWakeMode(.off)
     }
 
     private func stopRenderTimer() {
+        let locBefore = NSEvent.mouseLocation
         renderDisplayLink?.invalidate()
         renderDisplayLink = nil
+        syncMotionWakeMonitor()
+        // If the cursor moved in the tiny gap while detaching the display link
+        // and installing the global wake monitor, immediately resume.
+        if acceptsEffectInput, desiredIdleMotionWakeMode() != .off, NSEvent.mouseLocation != locBefore {
+            startRenderTimer()
+        }
     }
 
     private func frameRateRange(for rate: Int) -> CAFrameRateRange {
@@ -714,19 +745,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Visible-frame staleness as of tick start (before this tick's draws
         // refresh it): the pressure signal for render-scale degradation.
         if effectsAllowed, lastOverlayDrawTime > 0 {
-            let staleness = max(0, min(now - lastOverlayDrawTime, 0.5))
-            drawStalenessEMA = drawStalenessEMA * 0.9 + staleness * 0.1
+            let staleness = now - lastOverlayDrawTime
+            if staleness < DrawPacer.resetGap {
+                drawStalenessEMA = drawStalenessEMA * 0.9 + max(0, staleness) * 0.1
+            } else {
+                drawStalenessEMA = 0
+            }
+        } else {
+            drawStalenessEMA = 0
         }
 
         let drawNow = drawPacer.shouldDraw(at: now, budget: currentRenderInterval)
         let heldButton = acceptsEffectInput ? heldClickButton() : nil
-        let holdActive = acceptsEffectInput && store.model.holdParticlesEnabled && store.model.holdParticlesRate > 0
+        let holdActive = acceptsEffectInput && cachedSettings.holdParticlesEnabled && cachedSettings.holdParticlesRate > 0
+        var wantTrail = false
+        var wantMoveShards = false
         if acceptsEffectInput {
             // Bit 0 = left, bit 1 = right, bit 2 = middle (button 3). Any held
             // button feeds the trail/shards when "only while holding" is on.
             let dragging = (NSEvent.pressedMouseButtons & 0b111) != 0
-            let wantTrail = store.model.trailAlwaysVisible || dragging
-            let wantMoveShards = !store.model.shardsOnlyWhenHolding || dragging
+            wantTrail = cachedSettings.trailAlwaysVisible || dragging
+            wantMoveShards = !cachedSettings.shardsOnlyWhenHolding || dragging
             if wantTrail || wantMoveShards {
                 let point = NSEvent.mouseLocation
                 if point != lastSampledMouseLocation {
@@ -828,7 +867,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // Nothing left on any screen -> stop until the next interaction.
         let holdEmitting = holdActive && heldButton != nil
-        if !holdEmitting, !screenDirty, !overlays.contains(where: { $0.renderer.particleSystem.hasActiveParticles() }) {
+        let cursorMovedSinceSample = (wantTrail || wantMoveShards)
+            && NSEvent.mouseLocation != lastSampledMouseLocation
+        if !holdEmitting,
+           !screenDirty,
+           !cursorMovedSinceSample,
+           !overlays.contains(where: { $0.renderer.particleSystem.hasActiveParticles() }) {
             stopRenderTimer()
         }
     }
@@ -836,11 +880,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Update the driver if the effect refresh rate changed while it is
     /// running (idle-stopped drivers pick up the new rate on their next wake).
     private func syncRenderTimer() {
-        let interval = 1.0 / Double(max(1, store.model.refreshRate))
+        let interval = 1.0 / Double(max(1, cachedSettings.refreshRate))
         if abs(interval - currentRenderInterval) > 0.0001 {
             currentRenderInterval = interval
             drawPacer.reset(budget: interval)
-            renderDisplayLink?.preferredFrameRateRange = frameRateRange(for: store.model.refreshRate)
+            renderDisplayLink?.preferredFrameRateRange = frameRateRange(for: cachedSettings.refreshRate)
         }
     }
 
@@ -875,7 +919,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // exits via setOverlaysHiddenForScreenshotUI(false).
             guard !screenshotUIMonitor.isActive else { return }
             lastSampledMouseLocation = NSEvent.mouseLocation
-        startRenderTimer()
+            startRenderTimer()
+            syncMotionWakeMonitor()
             overlays.forEach {
                 $0.window.alphaValue = 1
                 $0.window.level = Self.overlayWindowLevel
@@ -1003,7 +1048,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         // Quick toggle: flip the master switch without opening the panel.
         let effectsItem = NSMenuItem(
-            title: store.model.enabled ? L10n.t("disableEffects") : L10n.t("enableEffects"),
+            title: cachedSettings.enabled ? L10n.t("disableEffects") : L10n.t("enableEffects"),
             action: #selector(toggleEffectsEnabled(_:)),
             keyEquivalent: ""
         )
@@ -1040,7 +1085,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Keep the quick-toggle label in sync with the current state.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        effectsMenuItem?.title = store.model.enabled
+        effectsMenuItem?.title = cachedSettings.enabled
             ? L10n.t("disableEffects")
             : L10n.t("enableEffects")
     }

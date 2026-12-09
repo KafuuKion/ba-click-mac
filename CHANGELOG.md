@@ -6,6 +6,20 @@ All notable changes to **BA Click** — the native macOS (Swift + Metal) version
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-09
+
+### Performance / 架构级性能与内存重构
+- **按需全局鼠标唤醒与监听瘦身**：将 `MouseMonitor` 拆分为常驻点击监听与动态移动/拖拽唤醒（`MotionWakeMode`），渲染循环启动后立即卸载系统级 `mouseMoved`/拖拽监听，消除持续移动鼠标时的 WindowServer Mach IPC 与 SkyLight 事件解包开销；同时移除 `ScreenshotUIMonitor` 的全局 `.keyDown` 监听。
+- **Metal 渲染管线重构**：
+  - 将 Bloom 金字塔的 9+ 个图形 RenderPass 与 Blit Pass 合入单个 Metal Compute Encoder（`prefilter_kernel` / `downsample_kernel` / `upsample_kernel` + `memoryBarrier`）。
+  - 点击弧光改用解析极坐标单四边形着色器，每条弧光仅提交 6 个顶点（替代原 4608 个顶点）。
+  - `TexturedVertex` 从 64 字节压缩至 32 字节（移除恒为 `1` 的 `coverageFactor`）；HDR Bloom 纹理采用 `.rg11b10Float`（支持设备上显存与带宽减半）及逻辑点半分辨率按需延迟分配；无发光需求时跳过 Bloom，最终叠加仅绘制粒子包围盒扩边区域；`srgbToLinear` 改为查表 LUT。
+- **进程扫描、热路径与面板惰性化**：`ScreenshotUIMonitor` 改用 `proc_listallpids` + 生成代号 PID 增量缓存（含受保护系统/root PID 一次性重试缓存）取代每 50ms 拉取 `sysctl(KERN_PROC_ALL)`；`AppDelegate` 缓存值类型 `FXSettings` 快照消除每帧 `@Published` 动态派发；修复空闲恢复误触发 Bloom 降分辨率抖动；`SettingsPanelController` 改为首次打开设置时延迟创建窗口与 SwiftUI 视图树。
+- **实测表现**（Apple M5 双屏 5K/Retina）：空闲 CPU 降至 `0.0%–1.1%`，持续移动/点击拖尾时 CPU 从 `20%–30%` 降至约 `5%`（`2.4%–9.6%`）；待机物理内存约 `18.8M`（双屏激活后约 `398M`，较优化前 `~623M` 显著下降）。
+
+### Changed / 变更
+- **移除「点击扩散速率」并解耦持续时间与扩散幅度**：删除与「持续时间」存在自由度冲突的 `clickShardSpeedScale`（旧配置文件中的该字段自动兼容忽略）；「点击扩散幅度」固定为相对于默认行程的终点距离倍率，「持续时间」同时控制点击粒子向外扩散速度与消失时间。
+
 ## [1.8.2] - 2026-12-09
 
 ### Fixed / 修复

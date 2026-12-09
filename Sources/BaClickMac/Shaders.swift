@@ -9,17 +9,15 @@ enum ShaderSource {
     using namespace metal;
 
     struct TexturedVertex {
-        float4 a; // position.xy
-        float4 b; // uv.xy
-        float4 c; // color.rgb + particleAlpha
-        float4 d; // coverageFactor
+        float4 posUV;      // xy = position, zw = uv
+        float4 colorAlpha; // rgb = color, w = particleAlpha
     };
 
     struct RingVertex {
-        float4 a; // position.xy
-        float4 b; // uv.xy
+        float4 a; // position.xy, localPos.xy
+        float4 b; // innerEdge, outerEdge, rotation, direction
         float4 c; // color.rgb + dissolveThreshold
-        float4 d; // coverageOpacity
+        float4 d; // coverageOpacity, uvMin, uvSpan, 0
     };
 
     struct TexturedVertexOut {
@@ -27,15 +25,16 @@ enum ShaderSource {
         float2 uv;
         float3 color;
         float particleAlpha;
-        float coverageFactor;
     };
 
     struct RingVertexOut {
         float4 position [[position]];
-        float2 uv;
+        float2 localPos;
+        float4 ringParams; // x = innerEdge, y = outerEdge, z = rotation, w = direction
         float3 color;
         float dissolveThreshold;
         float coverageOpacity;
+        float2 uvParams;   // x = uvMin, y = uvSpan
     };
 
     float linearToSrgb(float value) {
@@ -53,12 +52,11 @@ enum ShaderSource {
     ) {
         TexturedVertex v = vertices[vid];
         TexturedVertexOut out;
-        float2 ndc = v.a.xy / viewportSize * 2.0 - 1.0;
+        float2 ndc = v.posUV.xy / viewportSize * 2.0 - 1.0;
         out.position = float4(ndc, 0.0, 1.0);
-        out.uv = v.b.xy;
-        out.color = v.c.rgb;
-        out.particleAlpha = v.c.w;
-        out.coverageFactor = v.d.x;
+        out.uv = v.posUV.zw;
+        out.color = v.colorAlpha.rgb;
+        out.particleAlpha = v.colorAlpha.w;
         return out;
     }
 
@@ -71,10 +69,12 @@ enum ShaderSource {
         RingVertexOut out;
         float2 ndc = v.a.xy / viewportSize * 2.0 - 1.0;
         out.position = float4(ndc, 0.0, 1.0);
-        out.uv = v.b.xy;
+        out.localPos = v.a.zw;
+        out.ringParams = v.b;
         out.color = v.c.rgb;
         out.dissolveThreshold = v.c.w;
         out.coverageOpacity = v.d.x;
+        out.uvParams = v.d.yz;
         return out;
     }
 
@@ -93,14 +93,25 @@ enum ShaderSource {
         return float4(srgb * alpha, alpha);
     }
 
-    // Dissolve ring: Ring3 alpha texture is R8.
+    // Dissolve ring: Ring3 alpha texture is R8, evaluated analytically in polar space.
     fragment float4 ring_fragment(
         RingVertexOut in [[stage_in]],
         texture2d<float> tex [[texture(0)]],
         sampler samp [[sampler(0)]],
         constant float &emissionScale [[buffer(2)]]
     ) {
-        float textureAlpha = tex.sample(samp, in.uv).r;
+        float r = length(in.localPos);
+        float innerEdge = in.ringParams.x;
+        float outerEdge = in.ringParams.y;
+        if (r < innerEdge || r > outerEdge) {
+            discard_fragment();
+        }
+        float width = max(outerEdge - innerEdge, 0.0001);
+        float v = in.uvParams.x + in.uvParams.y * ((r - innerEdge) / width);
+        float angle = atan2(in.localPos.y, in.localPos.x) - in.ringParams.z;
+        float progress = fract(angle * 0.15915494309);
+        float u = in.uvParams.x + in.uvParams.y * (in.ringParams.w > 0.0 ? progress : (1.0 - progress));
+        float textureAlpha = tex.sample(samp, float2(u, v)).r;
         if (textureAlpha < in.dissolveThreshold) {
             discard_fragment();
         }
@@ -132,7 +143,18 @@ enum ShaderSource {
         sampler samp [[sampler(0)]],
         constant float &emissionScale [[buffer(2)]]
     ) {
-        float textureAlpha = tex.sample(samp, in.uv).r;
+        float r = length(in.localPos);
+        float innerEdge = in.ringParams.x;
+        float outerEdge = in.ringParams.y;
+        if (r < innerEdge || r > outerEdge) {
+            discard_fragment();
+        }
+        float width = max(outerEdge - innerEdge, 0.0001);
+        float v = in.uvParams.x + in.uvParams.y * ((r - innerEdge) / width);
+        float angle = atan2(in.localPos.y, in.localPos.x) - in.ringParams.z;
+        float progress = fract(angle * 0.15915494309);
+        float u = in.uvParams.x + in.uvParams.y * (in.ringParams.w > 0.0 ? progress : (1.0 - progress));
+        float textureAlpha = tex.sample(samp, float2(u, v)).r;
         if (textureAlpha < in.dissolveThreshold) {
             discard_fragment();
         }
@@ -150,7 +172,7 @@ enum ShaderSource {
     ) {
         float4 s = tex.sample(samp, in.uv);
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
-        float coverage = s.a * particleAlpha * clamp(in.coverageFactor, 0.0, 1.0);
+        float coverage = s.a * particleAlpha;
         float3 emission = s.rgb * max(in.color, float3(0.0)) * coverage;
         float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
@@ -164,7 +186,7 @@ enum ShaderSource {
     ) {
         float4 s = tex.sample(samp, in.uv);
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
-        float coverage = s.a * particleAlpha * clamp(in.coverageFactor, 0.0, 1.0);
+        float coverage = s.a * particleAlpha;
         float3 emission = s.rgb * coverage;
         float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
@@ -182,12 +204,11 @@ enum ShaderSource {
     ) {
         float4 s = tex.sample(samp, in.uv);
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
-        float coverageFactor = clamp(in.coverageFactor, 0.0, 1.0);
         // Trail_03 keeps its shape in RGB (teardrop) with a constant alpha;
         // coverage must follow the texture brightness so the fading tail
         // becomes transparent instead of an opaque black block.
         float textureShape = max(max(s.r, s.g), s.b);
-        float coverage = s.a * textureShape * particleAlpha * coverageFactor;
+        float coverage = s.a * textureShape * particleAlpha;
         float3 emission = s.rgb * max(in.color, float3(0.0)) * particleAlpha * max(emissionScale, 0.0);
         float3 srgb = float3(linearToSrgb(emission.r), linearToSrgb(emission.g), linearToSrgb(emission.b));
         return float4(srgb * coverage, coverage);
@@ -204,9 +225,8 @@ enum ShaderSource {
     ) {
         float4 s = tex.sample(samp, in.uv);
         float particleAlpha = clamp(in.particleAlpha, 0.0, 1.0);
-        float coverageFactor = clamp(in.coverageFactor, 0.0, 1.0);
         float textureShape = max(max(s.r, s.g), s.b);
-        float coverage = s.a * textureShape * particleAlpha * coverageFactor;
+        float coverage = s.a * textureShape * particleAlpha;
         float3 emission = s.rgb * max(in.color, float3(0.0)) * particleAlpha * max(emissionScale, 0.0);
         return float4(emission, coverage);
     }
@@ -228,27 +248,38 @@ enum ShaderSource {
         return out;
     }
 
-    float2 flipUV(float2 uv) {
-        return float2(uv.x, 1.0 - uv.y);
+    vertex FullscreenOut bloom_quad_vertex(
+        const device float2 *ndcPositions [[buffer(0)]],
+        uint vid [[vertex_id]]
+    ) {
+        float2 pos = ndcPositions[vid];
+        FullscreenOut out;
+        out.position = float4(pos, 0.0, 1.0);
+        out.uv = pos * 0.5 + 0.5;
+        return out;
     }
 
-    // MXFinalBloom prefilter: 4-tap around the destination texel, HDR clamp
-    // and the original hard-threshold soft-knee formula.
-    fragment float4 prefilter_fragment(
-        FullscreenOut in [[stage_in]],
-        texture2d<float> src [[texture(0)]],
+    // MXFinalBloom compute kernels (prefilter + pyramid downsample/upsample in one encoder).
+    kernel void prefilter_kernel(
+        texture2d<float, access::sample> src [[texture(0)]],
+        texture2d<float, access::write> dst [[texture(1)]],
         sampler samp [[sampler(0)]],
-        constant float2 &texel [[buffer(0)]],
+        constant float4 &texels [[buffer(0)]], // xy = srcTexel, zw = dstTexel
         constant float4 &threshold [[buffer(1)]],
-        constant float &clampValue [[buffer(2)]]
+        constant float &clampValue [[buffer(2)]],
+        uint2 gid [[thread_position_in_grid]]
     ) {
-        float2 uv = flipUV(in.uv);
+        if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) {
+            return;
+        }
+        float2 uv = (float2(gid) + 0.5) * texels.zw;
+        float2 srcTexel = texels.xy;
         float4 sum =
-            src.sample(samp, uv + texel * float2(-1.0, -1.0)) +
-            src.sample(samp, uv + texel * float2(1.0, -1.0)) +
-            src.sample(samp, uv + texel * float2(-1.0, 1.0)) +
-            src.sample(samp, uv + texel * float2(1.0, 1.0));
-        float4 c = min(sum * 0.25, min(65504.0, clampValue));
+            src.sample(samp, uv + srcTexel * float2(-1.0, -1.0)) +
+            src.sample(samp, uv + srcTexel * float2(1.0, -1.0)) +
+            src.sample(samp, uv + srcTexel * float2(-1.0, 1.0)) +
+            src.sample(samp, uv + srcTexel * float2(1.0, 1.0));
+        float4 c = min(sum * 0.25, min(64000.0, clampValue));
 
         float brightness = max(max(c.r, c.g), c.b);
         float soft = brightness - threshold.y;
@@ -256,40 +287,49 @@ enum ShaderSource {
         soft = soft * soft * threshold.w;
         float contribution = max(soft, brightness - threshold.x);
         contribution /= max(brightness, 0.0001);
-        return c * contribution;
+        dst.write(c * contribution, gid);
     }
 
-    fragment float4 downsample_fragment(
-        FullscreenOut in [[stage_in]],
-        texture2d<float> src [[texture(0)]],
+    kernel void downsample_kernel(
+        texture2d<float, access::sample> src [[texture(0)]],
+        texture2d<float, access::write> dst [[texture(1)]],
         sampler samp [[sampler(0)]],
-        constant float2 &texel [[buffer(0)]]
+        constant float4 &texels [[buffer(0)]], // xy = srcTexel, zw = dstTexel
+        uint2 gid [[thread_position_in_grid]]
     ) {
-        float2 uv = flipUV(in.uv);
+        if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) {
+            return;
+        }
+        float2 uv = (float2(gid) + 0.5) * texels.zw;
+        float2 srcTexel = texels.xy;
         float4 sum =
-            src.sample(samp, uv + texel * float2(-1.0, -1.0)) +
-            src.sample(samp, uv + texel * float2(1.0, -1.0)) +
-            src.sample(samp, uv + texel * float2(-1.0, 1.0)) +
-            src.sample(samp, uv + texel * float2(1.0, 1.0));
-        return sum * 0.25;
+            src.sample(samp, uv + srcTexel * float2(-1.0, -1.0)) +
+            src.sample(samp, uv + srcTexel * float2(1.0, -1.0)) +
+            src.sample(samp, uv + srcTexel * float2(-1.0, 1.0)) +
+            src.sample(samp, uv + srcTexel * float2(1.0, 1.0));
+        dst.write(sum * 0.25, gid);
     }
 
-    fragment float4 upsample_fragment(
-        FullscreenOut in [[stage_in]],
-        texture2d<float> coarse [[texture(0)]],
-        texture2d<float> fine [[texture(1)]],
+    kernel void upsample_kernel(
+        texture2d<float, access::sample> coarse [[texture(0)]],
+        texture2d<float, access::read> fine [[texture(1)]],
+        texture2d<float, access::write> dst [[texture(2)]],
         sampler samp [[sampler(0)]],
-        constant float2 &coarseTexel [[buffer(0)]],
-        constant float &sampleScale [[buffer(1)]]
+        constant float4 &texels [[buffer(0)]], // xy = coarseTexel, zw = dstTexel
+        constant float &sampleScale [[buffer(1)]],
+        uint2 gid [[thread_position_in_grid]]
     ) {
-        float2 uv = flipUV(in.uv);
-        float2 offset = coarseTexel * sampleScale * 0.5;
+        if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) {
+            return;
+        }
+        float2 uv = (float2(gid) + 0.5) * texels.zw;
+        float2 offset = texels.xy * sampleScale * 0.5;
         float4 acc =
             coarse.sample(samp, uv + offset * float2(-1.0, -1.0)) +
             coarse.sample(samp, uv + offset * float2(1.0, -1.0)) +
             coarse.sample(samp, uv + offset * float2(-1.0, 1.0)) +
             coarse.sample(samp, uv + offset * float2(1.0, 1.0));
-        return acc * 0.25 + fine.sample(samp, uv);
+        dst.write(acc * 0.25 + fine.read(gid), gid);
     }
 
     // Bloom overlay: original MXFinalBloom 4-tap composite added on top of the

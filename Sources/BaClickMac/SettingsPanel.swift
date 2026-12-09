@@ -1024,8 +1024,19 @@ final class SettingsPanelController: NSObject {
         store.requestPickDisabledApps = { [weak self] in
             self?.pickDisabledApps()
         }
+    }
 
-        let hosting = KeyHostingView(rootView: SettingsPanelView(store: store, updates: updateManager))
+    deinit {
+        if let closeKeyMonitor {
+            NSEvent.removeMonitor(closeKeyMonitor)
+        }
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let panel {
+            return panel
+        }
+        let hosting = KeyHostingView(rootView: SettingsPanelView(store: store, updates: updates))
         let container = TitleSafeContainer(hosted: hosting)
         let size = NSSize(width: Self.minPanelWidth, height: Self.defaultPanelHeight)
         let contentRect = NSRect(x: 0, y: 0, width: size.width, height: size.height)
@@ -1092,6 +1103,7 @@ final class SettingsPanelController: NSObject {
             }
             return event
         }
+        return panel
     }
 
     /// Creates the native `NSGlassEffectView` via runtime lookup so this builds
@@ -1120,7 +1132,7 @@ final class SettingsPanelController: NSObject {
     var isVisible: Bool { panel?.isVisible ?? false }
 
     func show() {
-        guard let panel else { return }
+        let panel = ensurePanel()
         // Place just below the menu bar, near the top-right (where the status
         // item lives), on the current screen.
         let screen = panel.screen ?? NSScreen.main

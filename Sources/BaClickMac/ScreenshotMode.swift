@@ -37,12 +37,19 @@ final class ScreenshotUIMonitor {
     /// ⌘⇧3/4/5/6 is seen slightly before the CLI process. Arm hide this long.
     static let hotkeyGraceSec: TimeInterval = 1.0
 
-    /// Idle poll interval (20 Hz): `sysctl` scan costs < 0.3% CPU and catches
-    /// capture starts within ~50 ms; hotkeys/UI bump to 50 Hz immediately.
+    /// Idle poll interval (20 Hz): `proc_listallpids` + PID-diffing cache
+    /// costs ~0.01% CPU and catches capture starts within ~50 ms; ⌘⇧ bumps to 50 Hz.
     static let idlePollInterval: TimeInterval = 0.05
     static let activePollInterval: TimeInterval = 0.02
     /// Matches `Screenshot.app` executable (`kinfo_proc.kp_proc.p_comm`).
     static let screenshotLauncherProcessName = "Screenshot"
+
+    private enum CaptureRole: UInt8 {
+        case other
+        case cli
+        case ui
+        case retry1
+    }
 
     /// Called on the main thread whenever the screenshot UI appears or exits.
     var onChange: ((Bool) -> Void)?
@@ -51,25 +58,21 @@ final class ScreenshotUIMonitor {
     private var pollTimer: Timer?
     private var currentPollInterval: TimeInterval = 0
     private var fastPollUntil: TimeInterval = 0
-    private var keyMonitor: Any?
     private var flagsMonitor: Any?
     private var uiSeenAt: TimeInterval?
     private var hotkeyArmedUntil: TimeInterval = 0
     private let ownPID = Int(getpid())
     private var pidBundleCache: [pid_t: String?] = [:]
 
-    // Reusable buffer for `sysctl(KERN_PROC_ALL)` so 20 Hz polling does zero
-    // heap allocations while idle.
-    private var procBufferSize: Int = 1024 * 1024
-    private var procBuffer: UnsafeMutableRawPointer? = UnsafeMutableRawPointer.allocate(
-        byteCount: 1024 * 1024,
-        alignment: MemoryLayout<kinfo_proc>.alignment
-    )
+    // Reusable PID/name buffers + generation-tagged PID cache so steady-state
+    // 20 Hz polling does zero heap allocations and only resolves newly spawned PIDs.
+    private var pidBuffer = [pid_t](repeating: 0, count: 2048)
+    private var nameBuffer = [CChar](repeating: 0, count: 64)
+    private var seenPIDs: [pid_t: (role: CaptureRole, gen: UInt32)] = [:]
+    private var scanGen: UInt32 = 0
 
     deinit {
         stop()
-        procBuffer?.deallocate()
-        procBuffer = nil
     }
 
     private func scheduleTimer(interval: TimeInterval, tolerance: TimeInterval) {
@@ -88,18 +91,6 @@ final class ScreenshotUIMonitor {
         guard pollTimer == nil else { return }
         scheduleTimer(interval: Self.idlePollInterval, tolerance: 0.015)
 
-        // Best-effort: system-reserved capture keys are often swallowed
-        // before app monitors, but when they do arrive this hides a frame
-        // earlier than process scan. No extra TCC; skip if the monitor is
-        // refused.
-        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, Self.isScreenshotHotkey(event) else { return }
-            let now = CACurrentMediaTime()
-            self.hotkeyArmedUntil = now + Self.hotkeyGraceSec
-            self.fastPollUntil = max(self.fastPollUntil, self.hotkeyArmedUntil + 1.0)
-            self.scheduleTimer(interval: Self.activePollInterval, tolerance: 0.005)
-            self.refresh()
-        }
         flagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             guard let self else { return }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -116,10 +107,6 @@ final class ScreenshotUIMonitor {
         pollTimer?.invalidate()
         pollTimer = nil
         currentPollInterval = 0
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-            self.keyMonitor = nil
-        }
         if let flagsMonitor {
             NSEvent.removeMonitor(flagsMonitor)
             self.flagsMonitor = nil
@@ -244,53 +231,79 @@ final class ScreenshotUIMonitor {
         return candidates
     }
 
-    private func scanCaptureProcesses() -> (cliRunning: Bool, uiRunning: Bool) {
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
-        for _ in 0..<2 {
-            guard let buf = procBuffer else { return (false, false) }
-            var size = procBufferSize
-            let rc = sysctl(&mib, 3, buf, &size, nil, 0)
-            if rc == 0 {
-                let count = size / MemoryLayout<kinfo_proc>.stride
-                let procs = buf.assumingMemoryBound(to: kinfo_proc.self)
-                var cliRunning = false
-                var uiRunning = false
-                for i in 0..<count {
-                    withUnsafePointer(to: procs[i].kp_proc.p_comm) { commPtr in
-                        let cStr = UnsafeRawPointer(commPtr).assumingMemoryBound(to: CChar.self)
-                        let first = UInt8(bitPattern: cStr[0])
-                        // Fast byte filter: 's' (0x73) or 'S' (0x53)
-                        if first == 0x73 {
-                            if strcmp(cStr, Self.screencaptureProcessName) == 0 {
-                                cliRunning = true
-                            } else if strcmp(cStr, Self.screencaptureUIProcessName) == 0 {
-                                uiRunning = true
-                            }
-                        } else if first == 0x53 {
-                            if strcmp(cStr, Self.screenshotLauncherProcessName) == 0 {
-                                uiRunning = true
-                            }
-                        }
-                    }
-                    if cliRunning && uiRunning {
-                        return (true, true)
-                    }
+    private func classifyProcess(pid: pid_t) -> CaptureRole? {
+        let len = nameBuffer.withUnsafeMutableBufferPointer { buf in
+            proc_name(pid, buf.baseAddress, UInt32(buf.count))
+        }
+        guard len > 0 else { return nil }
+        return nameBuffer.withUnsafeBufferPointer { buf -> CaptureRole in
+            guard let cStr = buf.baseAddress else { return .other }
+            let first = UInt8(bitPattern: cStr[0])
+            if first == 0x73 {
+                if strcmp(cStr, Self.screencaptureProcessName) == 0 {
+                    return .cli
+                } else if strcmp(cStr, Self.screencaptureUIProcessName) == 0 {
+                    return .ui
                 }
-                return (cliRunning, uiRunning)
+            } else if first == 0x53 {
+                if strcmp(cStr, Self.screenshotLauncherProcessName) == 0 {
+                    return .ui
+                }
             }
-            if errno == ENOMEM {
-                let newSize = max(procBufferSize * 2, size + size / 4)
-                procBuffer?.deallocate()
-                procBuffer = UnsafeMutableRawPointer.allocate(
-                    byteCount: newSize,
-                    alignment: MemoryLayout<kinfo_proc>.alignment
-                )
-                procBufferSize = newSize
+            return .other
+        }
+    }
+
+    func scanCaptureProcesses() -> (cliRunning: Bool, uiRunning: Bool) {
+        var count = 0
+        for _ in 0..<3 {
+            let byteCap = Int32(pidBuffer.count * MemoryLayout<pid_t>.stride)
+            let returned = pidBuffer.withUnsafeMutableBufferPointer { buf in
+                Int(proc_listallpids(buf.baseAddress, byteCap))
+            }
+            guard returned > 0 else { return (false, false) }
+            if returned >= pidBuffer.count {
+                pidBuffer = [pid_t](repeating: 0, count: pidBuffer.count * 2)
                 continue
             }
-            return (false, false)
+            count = returned
+            break
         }
-        return (false, false)
+        guard count > 0 else { return (false, false) }
+
+        scanGen &+= 1
+        let gen = scanGen
+        var cliRunning = false
+        var uiRunning = false
+
+        for i in 0..<count {
+            let pid = pidBuffer[i]
+            guard pid > 0 else { continue }
+            let role: CaptureRole
+            if let cached = seenPIDs[pid] {
+                if cached.role == .retry1 {
+                    let resolved = classifyProcess(pid: pid) ?? .other
+                    role = resolved
+                    seenPIDs[pid] = (role, gen)
+                } else {
+                    role = cached.role
+                    seenPIDs[pid] = (role, gen)
+                }
+            } else {
+                role = classifyProcess(pid: pid) ?? .retry1
+                seenPIDs[pid] = (role, gen)
+            }
+            switch role {
+            case .cli: cliRunning = true
+            case .ui: uiRunning = true
+            case .other, .retry1: break
+            }
+        }
+
+        if (gen & 31) == 0 || seenPIDs.count > count + 128 {
+            seenPIDs = seenPIDs.filter { $0.value.gen == gen }
+        }
+        return (cliRunning, uiRunning)
     }
 
     static func detectCaptureProcesses(in names: [String]) -> (cliRunning: Bool, uiRunning: Bool) {
