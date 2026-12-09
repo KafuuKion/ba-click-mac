@@ -26,81 +26,56 @@ struct SettingsPanelView: View {
                     help: L10n.t("powerConnectedOnlyHelp")
                 )
                 switchRow(L10n.t("launchAtLogin"), isOn: $store.launchAtLogin)
-                switchRow(
-                    L10n.t("trailAlwaysVisible"),
-                    isOn: store.binding(\.trailAlwaysVisible),
-                    help: L10n.t("trailHelp")
-                )
-                switchRow(L10n.t("rightClickEffect"), isOn: store.binding(\.rightClickEnabled))
-                switchRow(L10n.t("middleClickEffect"), isOn: store.binding(\.middleClickEnabled))
-                disabledAppsSection
-            }
-
-            Section(L10n.t("sectionAppearance")) {
-                slider(L10n.t("trailThickness"), value: store.binding(\.trailScale), range: 0.5...5.0)
-                slider(L10n.t("trailGlow"), value: store.binding(\.trailBloomStrength), range: 0...8.0)
-                slider(L10n.t("clickSize"), value: store.clickScaleBinding(), range: FXSettings.clickScaleMin...FXSettings.clickScaleMax)
-                slider(L10n.t("clickBrightness"), value: store.binding(\.clickBrightness), range: 0...3.0)
-                slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
-                slider(L10n.t("triangleScale"), value: store.binding(\.triangleScale), range: FXSettings.triangleScaleMin...FXSettings.triangleScaleMax)
-                slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0, decimals: 2)
-                switchRow(
-                    L10n.t("shardFlicker"),
-                    isOn: store.binding(\.shardFlickerEnabled),
-                    help: L10n.t("shardFlickerHelp")
-                )
-                if store.model.shardFlickerEnabled {
-                    slider(
-                        L10n.t("shardFlickerDuration"),
-                        value: store.binding(\.shardFlickerDuration),
-                        range: EffectColoring.flickerDurationMin...EffectColoring.flickerDurationMax
-                    )
-                    .help(L10n.t("shardFlickerDurationHelp"))
-                    slider(
-                        L10n.t("shardFlickerFrequency"),
-                        value: store.binding(\.shardFlickerFrequency),
-                        range: EffectColoring.flickerFrequencyMin...EffectColoring.flickerFrequencyMax,
-                        decimals: 0
-                    )
-                    .help(L10n.t("shardFlickerFrequencyHelp"))
-                }
                 Picker(L10n.t("refreshRate"), selection: store.binding(\.refreshRate)) {
                     Text("30").tag(30)
                     Text("60").tag(60)
                     Text("120").tag(120)
                     Text("240").tag(240)
                 }
+                disabledAppsSection
             }
 
-            partColorBlock(
-                title: L10n.t("trailColorSection"),
-                mode: store.binding(\.trailColorMode),
-                startTitle: L10n.t("trailColor"),
-                endTitle: L10n.t("trailColorEnd"),
-                start: store.hexStringBinding(\.trailColor),
-                end: store.hexStringBinding(\.trailColorEnd),
-                palette: \.trailPalette,
-                defaultHex: store.model.trailColor,
-                hueSaturation: store.binding(\.trailHueSaturation),
-                hueValue: store.binding(\.trailHueValue),
-                hueStride: store.binding(\.trailHueStride)
-            )
-            partColorBlock(
-                title: L10n.t("glowColorSection"),
-                mode: store.binding(\.glowColorMode),
-                startTitle: L10n.t("glowColor"),
-                endTitle: L10n.t("glowColorEnd"),
-                start: store.hexStringBinding(\.glowColor),
-                end: store.hexStringBinding(\.glowColorEnd),
-                palette: \.glowPalette,
-                defaultHex: store.model.glowColor,
-                hueSaturation: store.binding(\.glowHueSaturation),
-                hueValue: store.binding(\.glowHueValue),
-                hueStride: store.binding(\.glowHueStride)
-            )
-            .help(L10n.t("glowColorHelp"))
+            Section(L10n.t("sectionClickEffect")) {
+                slider(L10n.t("clickSize"), value: store.clickScaleBinding(), range: FXSettings.clickScaleMin...FXSettings.clickScaleMax)
+                slider(
+                    L10n.t("clickBrightness"),
+                    value: store.binding(\.clickBrightness),
+                    range: FXSettings.clickBrightnessMin...FXSettings.clickBrightnessMax
+                )
+                .help(L10n.t("clickBrightnessHelp"))
+                slider(
+                    L10n.t("clickGlowStrength"),
+                    value: store.binding(\.clickBloomStrength),
+                    range: FXSettings.clickBloomStrengthMin...FXSettings.clickBloomStrengthMax
+                )
+                .help(L10n.t("clickGlowStrengthHelp"))
+                switchRow(L10n.t("holdParticlesEnabled"), isOn: store.binding(\.holdParticlesEnabled))
+                if store.model.holdParticlesEnabled {
+                    slider(
+                        L10n.t("holdParticlesRate"),
+                        value: store.binding(\.holdParticlesRate),
+                        range: FXSettings.holdParticlesRateMin...FXSettings.holdParticlesRateMax
+                    )
+                    .help(L10n.t("holdParticlesRateHelp"))
+                }
+                switchRow(L10n.t("rightClickEffect"), isOn: store.binding(\.rightClickEnabled))
+                if store.model.rightClickEnabled {
+                    buttonColorBlock(
+                        actionTitle: L10n.t("rightClickColorAction"),
+                        config: \.rightClickColor
+                    )
+                }
+                switchRow(L10n.t("middleClickEffect"), isOn: store.binding(\.middleClickEnabled))
+                if store.model.middleClickEnabled {
+                    buttonColorBlock(
+                        actionTitle: L10n.t("middleClickColorAction"),
+                        config: \.middleClickColor
+                    )
+                }
+            }
 
             Section(L10n.t("clickDiskSection")) {
+                slider(L10n.t("clickDiskOpacity"), value: store.binding(\.clickDiskOpacity), range: 0...1.0)
                 slider(
                     L10n.t("partDuration"),
                     value: store.binding(\.diskLifetimeMs),
@@ -142,13 +117,106 @@ struct SettingsPanelView: View {
                 )
             }
 
-            Section(L10n.t("particleColorSection")) {
+            Section(L10n.t("sectionTrail")) {
+                switchRow(
+                    L10n.t("trailOnlyWhenHolding"),
+                    isOn: store.trailOnlyWhenHoldingBinding(),
+                    help: L10n.t("trailOnlyWhenHoldingHelp")
+                )
+                slider(L10n.t("trailThickness"), value: store.binding(\.trailScale), range: 0.5...5.0)
+                colorModePicker(title: L10n.t("trailColorMode"), mode: store.binding(\.trailColorMode))
+                colorModeExtras(
+                    mode: store.model.trailColorMode,
+                    startTitle: L10n.t("trailColor"),
+                    endTitle: L10n.t("trailColorEnd"),
+                    start: store.hexStringBinding(\.trailColor),
+                    end: store.hexStringBinding(\.trailColorEnd),
+                    palette: \.trailPalette,
+                    defaultHex: store.model.trailColor,
+                    hueSaturation: store.binding(\.trailHueSaturation),
+                    hueValue: store.binding(\.trailHueValue),
+                    hueStride: store.binding(\.trailHueStride)
+                )
+            }
+
+            Section(L10n.t("sectionGlow")) {
+                slider(L10n.t("trailGlow"), value: store.binding(\.trailBloomStrength), range: 0...8.0)
+                    .help(L10n.t("trailGlowHelp"))
+                slider(
+                    L10n.t("bloomDiffusion"),
+                    value: store.binding(\.bloomDiffusion),
+                    range: FXSettings.bloomDiffusionMin...FXSettings.bloomDiffusionMax,
+                    decimals: 1
+                )
+                .help(L10n.t("bloomDiffusionHelp"))
+                slider(
+                    L10n.t("bloomStrength"),
+                    value: store.binding(\.bloomStrength),
+                    range: FXSettings.bloomStrengthMin...FXSettings.bloomStrengthMax
+                )
+                .help(L10n.t("bloomStrengthHelp"))
+                colorModePicker(title: L10n.t("glowColorSection"), mode: store.binding(\.glowColorMode))
+                colorModeExtras(
+                    mode: store.model.glowColorMode,
+                    startTitle: L10n.t("glowColor"),
+                    endTitle: L10n.t("glowColorEnd"),
+                    start: store.hexStringBinding(\.glowColor),
+                    end: store.hexStringBinding(\.glowColorEnd),
+                    palette: \.glowPalette,
+                    defaultHex: store.model.glowColor,
+                    hueSaturation: store.binding(\.glowHueSaturation),
+                    hueValue: store.binding(\.glowHueValue),
+                    hueStride: store.binding(\.glowHueStride)
+                )
+            }
+            .help(L10n.t("glowColorHelp"))
+
+            Section(L10n.t("sectionParticles")) {
+                switchRow(
+                    L10n.t("shardsOnlyWhenHolding"),
+                    isOn: store.binding(\.shardsOnlyWhenHolding),
+                    help: L10n.t("shardsOnlyWhenHoldingHelp")
+                )
+                slider(L10n.t("triangleScale"), value: store.binding(\.triangleScale), range: FXSettings.triangleScaleMin...FXSettings.triangleScaleMax)
+                slider(L10n.t("triangleOpacity"), value: store.binding(\.triangleOpacity), range: 0...1.0, decimals: 2)
                 slider(
                     L10n.t("partDuration"),
                     value: store.binding(\.clickShardLifetimeMs),
                     range: FXSettings.clickShardLifetimeMin...FXSettings.clickShardLifetimeMax,
                     decimals: 0
                 )
+                slider(
+                    L10n.t("clickShardSpeedScale"),
+                    value: store.binding(\.clickShardSpeedScale),
+                    range: FXSettings.clickShardSpeedScaleMin...FXSettings.clickShardSpeedScaleMax
+                )
+                .help(L10n.t("clickShardSpeedScaleHelp"))
+                slider(
+                    L10n.t("clickShardSpreadScale"),
+                    value: store.binding(\.clickShardSpreadScale),
+                    range: FXSettings.clickShardSpreadScaleMin...FXSettings.clickShardSpreadScaleMax
+                )
+                .help(L10n.t("clickShardSpreadScaleHelp"))
+                switchRow(
+                    L10n.t("shardFlicker"),
+                    isOn: store.binding(\.shardFlickerEnabled),
+                    help: L10n.t("shardFlickerHelp")
+                )
+                if store.model.shardFlickerEnabled {
+                    slider(
+                        L10n.t("shardFlickerDuration"),
+                        value: store.binding(\.shardFlickerDuration),
+                        range: EffectColoring.flickerDurationMin...EffectColoring.flickerDurationMax
+                    )
+                    .help(L10n.t("shardFlickerDurationHelp"))
+                    slider(
+                        L10n.t("shardFlickerFrequency"),
+                        value: store.binding(\.shardFlickerFrequency),
+                        range: EffectColoring.flickerFrequencyMin...EffectColoring.flickerFrequencyMax,
+                        decimals: 0
+                    )
+                    .help(L10n.t("shardFlickerFrequencyHelp"))
+                }
                 Picker(L10n.t("particleColorMode"), selection: store.binding(\.particleColorMode)) {
                     Text(L10n.t("colorModeOriginal")).tag(ParticleColorMode.original.rawValue)
                     Text(L10n.t("colorModeSolid")).tag(ParticleColorMode.single.rawValue)
@@ -286,9 +354,14 @@ struct SettingsPanelView: View {
 
     @ViewBuilder
     private func switchRow(_ title: String, isOn: Binding<Bool>, help: String? = nil) -> some View {
-        let row = Toggle(title, isOn: isOn)
-            .toggleStyle(.switch)
-            .controlSize(.regular)
+        let row = HStack {
+            Text(title)
+            Spacer()
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.mini)
+        }
         if let help {
             row.help(help)
         } else {
@@ -325,7 +398,7 @@ struct SettingsPanelView: View {
                     EmptyView()
                 }
                 .toggleStyle(.switch)
-                .controlSize(.regular)
+                .controlSize(.mini)
                 .labelsHidden()
                 Button(L10n.t("removeTheme")) {
                     store.removeThemeAsset(id: asset.id)
@@ -361,33 +434,69 @@ struct SettingsPanelView: View {
     }
 
     @ViewBuilder
-    private func partColorBlock(
-        title: String,
-        mode: Binding<String>,
-        startTitle: String,
-        endTitle: String,
-        start: Binding<String>,
-        end: Binding<String>,
-        palette: WritableKeyPath<FXSettings, [WeightedColor]>,
-        defaultHex: String,
-        hueSaturation: Binding<Float>? = nil,
-        hueValue: Binding<Float>? = nil,
-        hueStride: Binding<Float>? = nil
+    private func buttonColorBlock(
+        actionTitle: String,
+        config: WritableKeyPath<FXSettings, ClickButtonColorConfig>
     ) -> some View {
-        Section(title) {
-            colorModePicker(title: title, mode: mode)
-            colorModeExtras(
-                mode: mode.wrappedValue,
-                startTitle: startTitle,
-                endTitle: endTitle,
-                start: start,
-                end: end,
-                palette: palette,
-                defaultHex: defaultHex,
-                hueSaturation: hueSaturation,
-                hueValue: hueValue,
-                hueStride: hueStride
-            )
+        let cfg = store.model[keyPath: config]
+        Picker(actionTitle, selection: store.binding(config.appending(path: \.action))) {
+            Text(L10n.t("clickButtonSameAsLeft")).tag(ClickButtonAction.sameAsLeft.rawValue)
+            Text(L10n.t("clickButtonChangeColor")).tag(ClickButtonAction.customColor.rawValue)
+        }
+        if cfg.isCustomColor {
+            Picker(L10n.t("clickColorMode"), selection: store.binding(config.appending(path: \.colorMode))) {
+                Text(L10n.t("colorModeOriginal")).tag(ClickOverrideColorMode.original.rawValue)
+                Text(L10n.t("colorModeSolid")).tag(ClickOverrideColorMode.solid.rawValue)
+                Text(L10n.t("colorModeGradient")).tag(ClickOverrideColorMode.gradient.rawValue)
+                Text(L10n.t("colorModeRandom")).tag(ClickOverrideColorMode.random.rawValue)
+                Text(L10n.t("colorModeRandomHue")).tag(ClickOverrideColorMode.randomHue.rawValue)
+                Text(L10n.t("colorModeOffset")).tag(ClickOverrideColorMode.offset.rawValue)
+            }
+            if cfg.resolvedMode == .solid || cfg.resolvedMode == .gradient {
+                HexColorRow(
+                    title: L10n.t("clickColor"),
+                    hex: store.hexStringBinding(config.appending(path: \.color))
+                )
+            }
+            if cfg.resolvedMode == .gradient {
+                HexColorRow(
+                    title: L10n.t("clickColorEnd"),
+                    hex: store.hexStringBinding(config.appending(path: \.colorEnd))
+                )
+            }
+            if cfg.resolvedMode == .random {
+                randomPaletteEditor(
+                    palette: config.appending(path: \.palette),
+                    defaultHex: cfg.color
+                )
+            }
+            if cfg.resolvedMode == .randomHue {
+                hueSliders(
+                    saturation: store.binding(config.appending(path: \.hueSaturation)),
+                    value: store.binding(config.appending(path: \.hueValue))
+                )
+            }
+            if cfg.resolvedMode == .offset {
+                slider(
+                    L10n.t("hueOffset"),
+                    value: store.binding(config.appending(path: \.hueOffset)),
+                    range: ClickButtonColorConfig.hueOffsetMin...ClickButtonColorConfig.hueOffsetMax,
+                    decimals: 0
+                )
+                .help(L10n.t("colorOffsetHelp"))
+                slider(
+                    L10n.t("saturationOffset"),
+                    value: store.binding(config.appending(path: \.saturationOffset)),
+                    range: ClickButtonColorConfig.componentOffsetMin...ClickButtonColorConfig.componentOffsetMax
+                )
+                .help(L10n.t("colorOffsetHelp"))
+                slider(
+                    L10n.t("valueOffset"),
+                    value: store.binding(config.appending(path: \.valueOffset)),
+                    range: ClickButtonColorConfig.componentOffsetMin...ClickButtonColorConfig.componentOffsetMax
+                )
+                .help(L10n.t("colorOffsetHelp"))
+            }
         }
     }
 
@@ -628,7 +737,8 @@ private struct CompactNumericField: View {
     }
 
     static func format(_ v: Float, decimals: Int) -> String {
-        String(format: "%.\(decimals)f", v)
+        let clean = abs(v) < 0.0005 ? 0 : v
+        return String(format: "%.\(decimals)f", clean)
     }
 }
 
@@ -647,10 +757,11 @@ private struct HexColorRow: View {
             Spacer()
             ColorWellView(hex: $hex)
                 .frame(width: 44, height: 24)
-            TextField(L10n.t("colorHex"), text: $draft)
+            TextField("", text: $draft, prompt: Text("#RRGGBB"))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
                 .font(.system(.body, design: .monospaced))
-                .frame(width: 92)
-                .textFieldStyle(.roundedBorder)
+                .frame(width: 82)
                 .focused($hexFocused)
                 .onSubmit { commitHex() }
                 .onChange(of: hexFocused) { _, on in
@@ -661,6 +772,7 @@ private struct HexColorRow: View {
                 }
                 .onAppear { draft = ColorHex.normalize(hex) ?? hex }
         }
+        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
     }
 
     private func commitHex() {
@@ -735,14 +847,54 @@ private final class ActivatingColorWell: NSColorWell {
     }
 }
 
-/// ⌘W closes the settings panel. Accessory apps have no File menu, so the
-/// system Close key equivalent never fires; the panel handles it itself.
+enum SettingsPanelEditAction: Equatable {
+    case selectAll
+    case copy
+    case cut
+    case paste
+    case undo
+    case redo
+
+    var selector: Selector {
+        switch self {
+        case .selectAll: return #selector(NSText.selectAll(_:))
+        case .copy: return #selector(NSText.copy(_:))
+        case .cut: return #selector(NSText.cut(_:))
+        case .paste: return #selector(NSText.paste(_:))
+        case .undo: return Selector(("undo:"))
+        case .redo: return Selector(("redo:"))
+        }
+    }
+}
+
+/// ⌘W closes the settings panel, and standard Edit shortcuts work inside
+/// numeric/hex text fields even though accessory apps lack a visible menu bar.
 enum SettingsPanelHotkey {
     static func isCloseCommand(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         guard event.charactersIgnoringModifiers?.lowercased() == "w" else { return false }
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
         return mods == .command
+    }
+
+    static func editAction(for event: NSEvent) -> SettingsPanelEditAction? {
+        guard event.type == .keyDown else { return nil }
+        guard let key = event.charactersIgnoringModifiers?.lowercased() else { return nil }
+        let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if mods == .command {
+            switch key {
+            case "a": return .selectAll
+            case "c": return .copy
+            case "x": return .cut
+            case "v": return .paste
+            case "z": return .undo
+            default: return nil
+            }
+        }
+        if mods == [.command, .shift], key == "z" {
+            return .redo
+        }
+        return nil
     }
 }
 
@@ -753,9 +905,32 @@ private final class SettingsKeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    func dispatchEditAction(_ action: SettingsPanelEditAction) -> Bool {
+        guard let text = firstResponder as? NSText else { return false }
+        if tryToPerform(action.selector, with: nil) {
+            return true
+        }
+        if let textView = text as? NSTextView, let undoManager = textView.undoManager {
+            switch action {
+            case .undo:
+                if undoManager.canUndo { undoManager.undo() }
+                return true
+            case .redo:
+                if undoManager.canRedo { undoManager.redo() }
+                return true
+            default:
+                break
+            }
+        }
+        return NSApp.sendAction(action.selector, to: text, from: self)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if SettingsPanelHotkey.isCloseCommand(event) {
             performClose(nil)
+            return true
+        }
+        if let action = SettingsPanelHotkey.editAction(for: event), dispatchEditAction(action) {
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -887,14 +1062,21 @@ final class SettingsPanelController: NSObject {
         self.panel = panel
 
         // Local monitor: a non-activating accessory panel does not always
-        // see ⌘W through performKeyEquivalent. Only consume it while this
-        // panel is the key window, so overlays never close.
+        // see ⌘W or Edit shortcuts through performKeyEquivalent. Only consume
+        // them while this panel is the key window, so overlays never intercept.
         closeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak panel] event in
-            guard let panel, panel.isKeyWindow, SettingsPanelHotkey.isCloseCommand(event) else {
+            guard let panel, panel.isKeyWindow else {
                 return event
             }
-            panel.performClose(nil)
-            return nil
+            if SettingsPanelHotkey.isCloseCommand(event) {
+                panel.performClose(nil)
+                return nil
+            }
+            if let action = SettingsPanelHotkey.editAction(for: event),
+               panel.dispatchEditAction(action) {
+                return nil
+            }
+            return event
         }
     }
 

@@ -83,6 +83,27 @@ struct FXSettings: Codable {
     static let defaultHueSaturation: Float = EffectColoring.defaultHueSaturation
     static let defaultHueValue: Float = EffectColoring.defaultHueValue
     static let defaultHueStride: Float = Float(EffectColoring.defaultHueStride)
+    static let defaultHoldParticlesEnabled: Bool = false
+    static let defaultHoldParticlesRate: Float = 1.0
+    static let holdParticlesRateMin: Float = 0
+    static let holdParticlesRateMax: Float = 5.0
+    static let defaultShardsOnlyWhenHolding: Bool = false
+    static let defaultRightClickColor = ClickButtonColorConfig()
+    static let defaultMiddleClickColor = ClickButtonColorConfig()
+    static let defaultClickShardSpeedScale: Float = 1.0
+    static let clickShardSpeedScaleMin: Float = 0.0
+    static let clickShardSpeedScaleMax: Float = 4.0
+    static let defaultClickShardSpreadScale: Float = 1.0
+    static let clickShardSpreadScaleMin: Float = 0.0
+    static let clickShardSpreadScaleMax: Float = 4.0
+    static let clickBrightnessMin: Float = 1.0
+    static let clickBrightnessMax: Float = 3.0
+    static let clickBloomStrengthMin: Float = 0.0
+    static let clickBloomStrengthMax: Float = 4.0
+    static let bloomDiffusionMin: Float = 1.0
+    static let bloomDiffusionMax: Float = 10.0
+    static let bloomStrengthMin: Float = 0.0
+    static let bloomStrengthMax: Float = 6.0
 
     var diskScale: Float
     var ringScale: Float
@@ -160,6 +181,13 @@ struct FXSettings: Codable {
     var ringHueValue: Float
     var particleHueSaturation: Float
     var particleHueValue: Float
+    var holdParticlesEnabled: Bool
+    var holdParticlesRate: Float
+    var shardsOnlyWhenHolding: Bool
+    var rightClickColor: ClickButtonColorConfig
+    var middleClickColor: ClickButtonColorConfig
+    var clickShardSpeedScale: Float
+    var clickShardSpreadScale: Float
 
     init() {
         diskScale = Self.defaultDiskScale
@@ -229,6 +257,13 @@ struct FXSettings: Codable {
         ringHueValue = Self.defaultHueValue
         particleHueSaturation = Self.defaultHueSaturation
         particleHueValue = Self.defaultHueValue
+        holdParticlesEnabled = Self.defaultHoldParticlesEnabled
+        holdParticlesRate = Self.defaultHoldParticlesRate
+        shardsOnlyWhenHolding = Self.defaultShardsOnlyWhenHolding
+        rightClickColor = Self.defaultRightClickColor
+        middleClickColor = Self.defaultMiddleClickColor
+        clickShardSpeedScale = Self.defaultClickShardSpeedScale
+        clickShardSpreadScale = Self.defaultClickShardSpreadScale
     }
 
     /// Lenient decoding: a `settings.json` may contain only the keys the user
@@ -306,6 +341,16 @@ struct FXSettings: Codable {
         ringHueValue = try c.decodeIfPresent(Float.self, forKey: .ringHueValue) ?? Self.defaultHueValue
         particleHueSaturation = try c.decodeIfPresent(Float.self, forKey: .particleHueSaturation) ?? Self.defaultHueSaturation
         particleHueValue = try c.decodeIfPresent(Float.self, forKey: .particleHueValue) ?? Self.defaultHueValue
+        holdParticlesEnabled = try c.decodeIfPresent(Bool.self, forKey: .holdParticlesEnabled) ?? Self.defaultHoldParticlesEnabled
+        let rawHoldRate = try c.decodeIfPresent(Float.self, forKey: .holdParticlesRate) ?? Self.defaultHoldParticlesRate
+        holdParticlesRate = min(max(rawHoldRate, Self.holdParticlesRateMin), Self.holdParticlesRateMax)
+        shardsOnlyWhenHolding = try c.decodeIfPresent(Bool.self, forKey: .shardsOnlyWhenHolding) ?? Self.defaultShardsOnlyWhenHolding
+        rightClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .rightClickColor) ?? Self.defaultRightClickColor
+        middleClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .middleClickColor) ?? Self.defaultMiddleClickColor
+        let rawSpeedScale = try c.decodeIfPresent(Float.self, forKey: .clickShardSpeedScale) ?? Self.defaultClickShardSpeedScale
+        clickShardSpeedScale = min(max(rawSpeedScale, Self.clickShardSpeedScaleMin), Self.clickShardSpeedScaleMax)
+        let rawSpreadScale = try c.decodeIfPresent(Float.self, forKey: .clickShardSpreadScale) ?? Self.defaultClickShardSpreadScale
+        clickShardSpreadScale = min(max(rawSpreadScale, Self.clickShardSpreadScaleMin), Self.clickShardSpreadScaleMax)
     }
 
     /// Coding keys double as the single source for the "known keys" set used by
@@ -331,6 +376,9 @@ struct FXSettings: Codable {
         case diskHueSaturation, diskHueValue
         case ringHueSaturation, ringHueValue
         case particleHueSaturation, particleHueValue
+        case holdParticlesEnabled, holdParticlesRate, shardsOnlyWhenHolding
+        case rightClickColor, middleClickColor
+        case clickShardSpeedScale, clickShardSpreadScale
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

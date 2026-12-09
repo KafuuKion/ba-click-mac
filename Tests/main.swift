@@ -352,6 +352,36 @@ func testSettingsPanelCloseHotkey() {
     if let plainW = key("w", []) {
         expect(!SettingsPanelHotkey.isCloseCommand(plainW), "W alone is not close")
     }
+    if let cmdA = key("a", .command) {
+        expect(SettingsPanelHotkey.editAction(for: cmdA) == .selectAll, "⌘A maps to selectAll")
+    }
+    if let cmdC = key("c", .command) {
+        expect(SettingsPanelHotkey.editAction(for: cmdC) == .copy, "⌘C maps to copy")
+    }
+    if let cmdX = key("x", .command) {
+        expect(SettingsPanelHotkey.editAction(for: cmdX) == .cut, "⌘X maps to cut")
+    }
+    if let cmdV = key("v", .command) {
+        expect(SettingsPanelHotkey.editAction(for: cmdV) == .paste, "⌘V maps to paste")
+    }
+    if let cmdZ = key("z", .command) {
+        expect(SettingsPanelHotkey.editAction(for: cmdZ) == .undo, "⌘Z maps to undo")
+    }
+    if let shiftCmdZ = key("z", [.command, .shift]) {
+        expect(SettingsPanelHotkey.editAction(for: shiftCmdZ) == .redo, "⇧⌘Z maps to redo")
+    }
+    if let plainA = key("a", []) {
+        expect(SettingsPanelHotkey.editAction(for: plainA) == nil, "plain A is not an edit shortcut")
+    }
+    if let optCmdA = key("a", [.command, .option]) {
+        expect(SettingsPanelHotkey.editAction(for: optCmdA) == nil, "⌥⌘A is not selectAll")
+    }
+    if let shiftCmdA = key("a", [.command, .shift]) {
+        expect(SettingsPanelHotkey.editAction(for: shiftCmdA) == nil, "⇧⌘A is not selectAll")
+    }
+    if let cmdB = key("b", .command) {
+        expect(SettingsPanelHotkey.editAction(for: cmdB) == nil, "⌘B is not mapped")
+    }
 }
 
 func testSettingsStore() {
@@ -459,10 +489,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "1.7.9", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 7, 9], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.7.8") == 1, "1.7.9 is after 1.7.8")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.7.9 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "1.8.1", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [1, 8, 1], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.8.0") == 1, "1.8.1 is after 1.8.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "1.8.1 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -1490,6 +1520,250 @@ func testDisabledApps() {
     )
 }
 
+func testClickButtonColorAndHoldFeatures() {
+    // 1. FXSettings defaults, partial decode, clamping, and round-trip.
+    let defaults = FXSettings()
+    expect(!defaults.holdParticlesEnabled, "default holdParticlesEnabled = false")
+    expect(approx(defaults.holdParticlesRate, 1.0), "default holdParticlesRate = 1.0")
+    expect(!defaults.shardsOnlyWhenHolding, "default shardsOnlyWhenHolding = false")
+    expect(defaults.rightClickColor.action == ClickButtonAction.sameAsLeft.rawValue, "default right click sameAsLeft")
+    expect(defaults.middleClickColor.action == ClickButtonAction.sameAsLeft.rawValue, "default middle click sameAsLeft")
+
+    let fragment = Data(#"""
+    {
+      "holdParticlesEnabled": true,
+      "holdParticlesRate": 8.5,
+      "shardsOnlyWhenHolding": true,
+      "rightClickColor": {
+        "action": "customColor",
+        "colorMode": "offset",
+        "hueOffset": 210,
+        "saturationOffset": -1.5,
+        "valueOffset": 0.4
+      },
+      "middleClickColor": {
+        "action": "customColor",
+        "colorMode": "solid",
+        "color": "#ff8800"
+      }
+    }
+    """#.utf8)
+    let decoded = try! JSONDecoder().decode(FXSettings.self, from: fragment)
+    expect(decoded.holdParticlesEnabled, "holdParticlesEnabled decodes")
+    expect(approx(decoded.holdParticlesRate, 5.0), "holdParticlesRate clamps to max 5.0")
+    expect(decoded.shardsOnlyWhenHolding, "shardsOnlyWhenHolding decodes")
+    expect(decoded.rightClickColor.isCustomColor, "rightClickColor customColor decodes")
+    expect(decoded.rightClickColor.resolvedMode == .offset, "rightClickColor offset mode decodes")
+    expect(approx(decoded.rightClickColor.hueOffset, 180), "hueOffset clamps to 180")
+    expect(approx(decoded.rightClickColor.saturationOffset, -1), "saturationOffset clamps to -1")
+    expect(approx(decoded.rightClickColor.valueOffset, 0.4), "valueOffset decodes")
+    expect(decoded.middleClickColor.color == "#FF8800", "middleClickColor normalizes hex")
+    let roundtrip = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded))
+    expect(roundtrip.rightClickColor == decoded.rightClickColor, "rightClickColor round-trips")
+    expect(roundtrip.middleClickColor == decoded.middleClickColor, "middleClickColor round-trips")
+
+    // 2. HSV offset math (identity, hue wrap, saturation/value clamp, coexistence).
+    let baseRed = SIMD3<Float>(255, 0, 0)
+    expect(EffectColoring.applyHSVOffset(baseRed, hueDegrees: 0, saturationDelta: 0, valueDelta: 0) == baseRed, "zero HSV offset is identity")
+    let shiftedBlue = EffectColoring.applyHSVOffset(baseRed, hueDegrees: -120, saturationDelta: 0, valueDelta: 0)
+    expect(shiftedBlue.z > 250 && shiftedBlue.x < 5 && shiftedBlue.y < 5, "hue -120 wraps red to blue")
+    let coexisted = EffectColoring.applyHSVOffset(SIMD3<Float>(200, 100, 100), hueDegrees: 120, saturationDelta: -0.25, valueDelta: 0.5)
+    let coexistedHSV = EffectColoring.hsv(of: coexisted)
+    expect(approx(coexistedHSV.h, 1.0 / 3.0, 0.02), "coexisting hue offset shifts red toward green")
+    expect(approx(coexistedHSV.s, 0.25, 0.02), "coexisting saturation offset adjusts saturation")
+    expect(approx(coexistedHSV.v, 1.0, 0.02), "coexisting value offset clamps to 1.0")
+
+    // 3. Renderer button color resolution.
+    let leftColor = SIMD3<Float>(255, 0, 0)
+    let original = SIMD3<Float>(0, 160, 255)
+    let sameCache = Renderer.ButtonColorCache.from(ClickButtonColorConfig(action: ClickButtonAction.sameAsLeft.rawValue))
+    expect(
+        Renderer.resolveButtonColor(button: .right, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: sameCache) == leftColor,
+        "sameAsLeft returns leftColor"
+    )
+    let solidCache = Renderer.ButtonColorCache.from(ClickButtonColorConfig(action: ClickButtonAction.customColor.rawValue, colorMode: ClickOverrideColorMode.solid.rawValue, color: "#00FF00"))
+    expect(
+        Renderer.resolveButtonColor(button: .right, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: solidCache) == SIMD3<Float>(0, 255, 0),
+        "custom solid overrides right click"
+    )
+    let gradCache = Renderer.ButtonColorCache.from(ClickButtonColorConfig(action: ClickButtonAction.customColor.rawValue, colorMode: ClickOverrideColorMode.gradient.rawValue, color: "#000000", colorEnd: "#FFFFFF"))
+    let midGrad = Renderer.resolveButtonColor(button: .middle, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: gradCache)
+    expect(approx(midGrad.x, 127.5, 0.1) && approx(midGrad.y, 127.5, 0.1), "custom gradient interpolates")
+    let offsetCache = Renderer.ButtonColorCache.from(ClickButtonColorConfig(action: ClickButtonAction.customColor.rawValue, colorMode: ClickOverrideColorMode.offset.rawValue, hueOffset: 120))
+    let offsetResolved = Renderer.resolveButtonColor(button: .right, progress: 0.5, original: original, leftColor: leftColor, sampledTint: nil, cache: offsetCache)
+    expect(offsetResolved.y > 250 && offsetResolved.x < 5, "offset mode shifts leftColor")
+
+    // 4. ParticleSystem.addPointerSample 4 combinations of (emitTrail, emitShards).
+    func runSampleCombo(emitTrail: Bool, emitShards: Bool) -> (trail: Int, shards: Int) {
+        let p = ParticleSystem()
+        p.setViewportHeight(1080)
+        p.addPointerSample(at: SIMD2(0, 0), emitTrail: emitTrail, emitShards: emitShards)
+        p.addPointerSample(at: SIMD2(300, 0), emitTrail: emitTrail, emitShards: emitShards)
+        return (p.trail.count, p.shards.count)
+    }
+    let comboTT = runSampleCombo(emitTrail: true, emitShards: true)
+    expect(comboTT.trail > 1 && comboTT.shards > 0, "emitTrail=true, emitShards=true emits both")
+    let comboTF = runSampleCombo(emitTrail: true, emitShards: false)
+    expect(comboTF.trail > 1 && comboTF.shards == 0, "emitTrail=true, emitShards=false emits trail only")
+    let comboFT = runSampleCombo(emitTrail: false, emitShards: true)
+    expect(comboFT.trail == 0 && comboFT.shards > 0, "emitTrail=false, emitShards=true emits shards only")
+    let comboFF = runSampleCombo(emitTrail: false, emitShards: false)
+    expect(comboFF.trail == 0 && comboFF.shards == 0, "emitTrail=false, emitShards=false emits neither")
+
+    // 5. ParticleSystem.updateHoldShards (disabled, rate 0, rate 1, rate 5, maxCount cap, resetHoldState).
+    let psHold = ParticleSystem()
+    psHold.setViewportHeight(1080)
+    psHold.holdParticlesEnabled = false
+    psHold.updateHoldShards(at: SIMD2(100, 100), button: .left, now: 1.0)
+    psHold.updateHoldShards(at: SIMD2(100, 100), button: .left, now: 1.5)
+    expect(psHold.shards.isEmpty, "hold shards disabled emits nothing")
+
+    psHold.holdParticlesEnabled = true
+    psHold.holdParticlesRate = 0
+    psHold.updateHoldShards(at: SIMD2(100, 100), button: .left, now: 2.0)
+    psHold.updateHoldShards(at: SIMD2(100, 100), button: .left, now: 2.1)
+    expect(psHold.shards.isEmpty, "hold shards rate=0 emits nothing")
+
+    psHold.holdParticlesRate = 1.0
+    psHold.updateHoldShards(at: SIMD2(100, 100), button: .left, now: 3.0)
+    expect(psHold.shards.isEmpty, "first hold sample primes timer without burst")
+    for step in 1...16 {
+        psHold.updateHoldShards(at: SIMD2(100, 100), button: .left, now: 3.0 + Double(step) * 0.0625)
+    }
+    expect(psHold.shards.count == 12, "rate 1.0 emits 12 shards over 1.0s")
+
+    let psFast = ParticleSystem()
+    psFast.setViewportHeight(1080)
+    psFast.holdParticlesEnabled = true
+    psFast.holdParticlesRate = 5.0
+    psFast.updateHoldShards(at: SIMD2(50, 50), button: .right, now: 10.0)
+    for step in 1...50 {
+        psFast.updateHoldShards(at: SIMD2(50, 50), button: .right, now: 10.0 + Double(step) * 0.1)
+    }
+    expect(psFast.shards.count == BAEffect.shards.maxCount, "hold shards cap at BAEffect.shards.maxCount")
+    expect(psFast.shards.allSatisfy { $0.button == .right }, "hold shards preserve button")
+    psFast.resetHoldState()
+    psFast.shards.removeAll()
+    psFast.updateHoldShards(at: SIMD2(50, 50), button: .left, now: 20.0)
+    expect(psFast.shards.isEmpty, "resetHoldState clears accumulator and primes cleanly")
+
+    // 6. addClick(at:button:) propagates button and custom color sampling.
+    let psBtn = ParticleSystem()
+    psBtn.setViewportHeight(1080)
+    psBtn.colorRoll = { 0.25 }
+    psBtn.rightClickColor = ClickButtonColorConfig(
+        action: ClickButtonAction.customColor.rawValue,
+        colorMode: ClickOverrideColorMode.random.rawValue,
+        palette: [WeightedColor(hex: "#123456", probability: 100)]
+    )
+    psBtn.middleClickColor = ClickButtonColorConfig(
+        action: ClickButtonAction.customColor.rawValue,
+        colorMode: ClickOverrideColorMode.offset.rawValue,
+        hueOffset: 90
+    )
+    psBtn.particleColorMode = ParticleColorMode.single.rawValue
+    psBtn.particleColorHex = "#FF0000"
+    psBtn.addClick(at: SIMD2(10, 10), button: .right)
+    psBtn.addClick(at: SIMD2(20, 20), button: .middle)
+    psBtn.update(now: 100)
+    expect(psBtn.bursts.count == 2, "both right and middle bursts spawned")
+    expect(psBtn.bursts[0].button == .right && psBtn.bursts[0].diskTint == ColorHex.bytes255("#123456"), "right click custom random samples custom palette")
+    expect(psBtn.bursts[1].button == .middle, "middle click preserves button")
+    expect(psBtn.shards.last?.button == .middle && psBtn.shards.last?.tint == ColorHex.bytes255("#FF0000"), "offset mode keeps left-click base tint for renderer offset")
+
+    // 7. SettingsStore.trailOnlyWhenHoldingBinding() inverts trailAlwaysVisible.
+    let store = SettingsStore()
+    let prev = store.model.trailAlwaysVisible
+    expect(store.trailOnlyWhenHoldingBinding().wrappedValue == !prev, "trailOnlyWhenHoldingBinding reads inverse")
+    store.trailOnlyWhenHoldingBinding().wrappedValue = true
+    expect(store.model.trailAlwaysVisible == false, "setting trailOnlyWhenHolding=true sets trailAlwaysVisible=false")
+    store.trailOnlyWhenHoldingBinding().wrappedValue = false
+    expect(store.model.trailAlwaysVisible == true, "setting trailOnlyWhenHolding=false sets trailAlwaysVisible=true")
+}
+
+func testClickShardSpeedAndSpread() {
+    let defaults = FXSettings()
+    expect(approx(defaults.clickShardSpeedScale, 1.0), "default clickShardSpeedScale = 1.0")
+    expect(approx(defaults.clickShardSpreadScale, 1.0), "default clickShardSpreadScale = 1.0")
+
+    let clampedJSON = Data(#"{"clickShardSpeedScale":-1.5,"clickShardSpreadScale":9.0}"#.utf8)
+    let decoded = try! JSONDecoder().decode(FXSettings.self, from: clampedJSON)
+    expect(approx(decoded.clickShardSpeedScale, 0.0), "clickShardSpeedScale clamps to min 0")
+    expect(approx(decoded.clickShardSpreadScale, 4.0), "clickShardSpreadScale clamps to max 4")
+    let roundtrip = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded))
+    expect(approx(roundtrip.clickShardSpeedScale, 0.0) && approx(roundtrip.clickShardSpreadScale, 4.0), "speed and spread round-trip")
+
+    let origin = SIMD2<Float>(500, 500)
+
+    // spread = 0 keeps click shards pinned at click center.
+    let psZeroSpread = ParticleSystem()
+    psZeroSpread.setViewportHeight(1080)
+    psZeroSpread.clickShardSpreadScale = 0
+    psZeroSpread.clickShardSpeedScale = 2
+    psZeroSpread.addClick(at: origin)
+    psZeroSpread.update(now: 100.0)
+    for step in 1...10 {
+        psZeroSpread.update(now: 100.0 + Double(step) * 0.016)
+    }
+    expect(
+        psZeroSpread.shards.allSatisfy { simd_distance($0.position, origin) < 0.001 },
+        "spread=0 pins click shards at origin"
+    )
+
+    // speed = 0, spread = 2 spawns at 2x clickRadius and does not travel further.
+    let psZeroSpeed = ParticleSystem()
+    psZeroSpeed.setViewportHeight(1080)
+    psZeroSpeed.shardScale = 1.0
+    psZeroSpeed.clickShardSpreadScale = 2.0
+    psZeroSpeed.clickShardSpeedScale = 0
+    psZeroSpeed.addClick(at: origin)
+    psZeroSpeed.update(now: 100.0)
+    let expectedRadius = BAEffect.shards.clickRadius * 2.0
+    expect(
+        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), expectedRadius, 0.05) },
+        "speed=0, spread=2 spawns at 2x radius"
+    )
+    for step in 1...10 {
+        psZeroSpeed.update(now: 100.0 + Double(step) * 0.016)
+    }
+    expect(
+        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), expectedRadius, 0.05) },
+        "speed=0 keeps click shards stationary"
+    )
+
+    // speed = 3, spread = 1 accelerates initially then clamps at maxTravel.
+    let psFast = ParticleSystem()
+    psFast.setViewportHeight(1080)
+    psFast.shardScale = 1.0
+    psFast.clickShardSpreadScale = 1.0
+    psFast.clickShardSpeedScale = 3.0
+    psFast.addClick(at: origin)
+    psFast.update(now: 200.0)
+    let maxPossibleDistance = BAEffect.shards.clickRadius + BAEffect.shards.clickSpeedMax * Float(710.0 / 1000.0)
+    for step in 1...30 {
+        psFast.update(now: 200.0 + Double(step) * 0.016)
+    }
+    expect(!psFast.shards.isEmpty, "fast click shards still alive at 480ms")
+    expect(
+        psFast.shards.allSatisfy { ($0.remainingTravel ?? -1) == 0 },
+        "speed=3 reaches travel cap before lifetime ends"
+    )
+    expect(
+        psFast.shards.allSatisfy { simd_distance($0.position, origin) <= maxPossibleDistance + 0.1 },
+        "speed=3 does not overshoot spread amplitude"
+    )
+
+    // Trail shards are unaffected by click speed/spread controls.
+    let psTrail = ParticleSystem()
+    psTrail.setViewportHeight(1080)
+    psTrail.clickShardSpreadScale = 0
+    psTrail.clickShardSpeedScale = 0
+    psTrail.addPointerSample(at: SIMD2(0, 0), emitTrail: true, emitShards: true)
+    psTrail.addPointerSample(at: SIMD2(300, 0), emitTrail: true, emitShards: true)
+    expect(!psTrail.shards.isEmpty, "trail shards spawn even when click spread/speed = 0")
+    expect(psTrail.shards.allSatisfy { $0.remainingTravel == nil }, "trail shards do not set remainingTravel")
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -1512,6 +1786,8 @@ testDrawPacer()
 testScreenGeometryRouting()
 testScreenshotUIMonitor()
 testSingleInstanceLock()
+testClickButtonColorAndHoldFeatures()
+testClickShardSpeedAndSpread()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

@@ -58,9 +58,9 @@ enum L10n {
 
         // Sliders
         "trailThickness": ("尾迹粗细", "Trail Thickness"),
-        "trailGlow": ("尾迹辉光亮度", "Trail Glow Brightness"),
+        "trailGlow": ("尾迹外发光强度", "Trail Glow Intensity"),
         "clickSize": ("点击效果大小", "Click Effect Size"),
-        "clickBrightness": ("点击效果亮度", "Click Brightness"),
+        "clickBrightness": ("点击高光强度", "Click Highlight Intensity"),
         // 不透明度: higher value = more opaque (matches the 0...1 slider logic).
         "clickDiskOpacity": ("点击圆盘不透明度", "Click Disk Opacity"),
         "triangleScale": ("粒子大小", "Particle Size"),
@@ -174,7 +174,75 @@ enum L10n {
         "disabledAppsDrop": ("把.app拖到这里", "Drop a .app here"),
         "sectionGeneral": ("通用", "General"),
         "sectionAppearance": ("外观", "Appearance"),
+        "sectionClickEffect": ("点击效果", "Click Effect"),
+        "sectionTrail": ("尾迹", "Trail"),
+        "sectionGlow": ("外发光", "Glow"),
+        "sectionParticles": ("粒子", "Particles"),
         "sectionUpdates": ("更新", "Updates"),
+        "trailOnlyWhenHolding": ("尾迹仅在按住时出现", "Show Trail Only While Holding"),
+        "trailOnlyWhenHoldingHelp": (
+            "开启后，仅在按住鼠标按键并拖动时显示尾迹",
+            "When on, the trail only appears while holding a mouse button and dragging"
+        ),
+        "shardsOnlyWhenHolding": ("粒子特效仅在按住时出现", "Show Particles Only While Holding"),
+        "shardsOnlyWhenHoldingHelp": (
+            "开启后，移动鼠标产生的伴随粒子仅在按住鼠标按键时出现",
+            "When on, movement particles only spawn while holding a mouse button"
+        ),
+        "holdParticlesEnabled": ("按住时持续出现粒子特效", "Continuous Particles While Holding"),
+        "holdParticlesRate": ("按住时粒子特效倍率", "Hold Particle Rate"),
+        "holdParticlesRateHelp": (
+            "1.00 参照伴随尾迹出现的粒子量，范围 0–5",
+            "1.00 matches trail-accompanied particle density (range 0–5)"
+        ),
+        "rightClickColorAction": ("右键颜色", "Right-Click Color"),
+        "middleClickColorAction": ("中键颜色", "Middle-Click Color"),
+        "clickButtonSameAsLeft": ("同左键", "Same as Left Click"),
+        "clickButtonChangeColor": ("更改颜色", "Change Color"),
+        "clickColorMode": ("颜色方式", "Color Mode"),
+        "clickColor": ("点击颜色", "Click Color"),
+        "clickColorEnd": ("点击末端颜色", "Click End Color"),
+        "colorModeOffset": ("偏移", "Offset"),
+        "hueOffset": ("色相偏移", "Hue Offset"),
+        "saturationOffset": ("饱和度偏移", "Saturation Offset"),
+        "valueOffset": ("明度偏移", "Brightness Offset"),
+        "colorOffsetHelp": (
+            "在左键颜色基础上叠加色相/饱和度/明度偏移，多个偏移同时生效",
+            "Applies hue, saturation, and brightness offsets on top of left-click colors; all offsets combine"
+        ),
+        "clickBrightnessHelp": (
+            "提升点击圆盘、弧光与粒子本体的高光曝光（1.00 为原版，越高越明亮泛白）",
+            "Boosts core highlight exposure of click disk, rings, and particles (1.00 is original; higher washes brighter)"
+        ),
+        "clickGlowStrength": ("点击外发光强度", "Click Glow Intensity"),
+        "clickGlowStrengthHelp": (
+            "控制点击圆盘与弧光向周围散出的光晕强弱（0 为无外发光）",
+            "Controls the outer bloom halo emitted by click disk and rings (0 disables click glow)"
+        ),
+        "trailGlowHelp": (
+            "控制尾迹向周围散出的光晕强弱，不影响尾迹本体颜色（0 为无外发光）",
+            "Controls the outer bloom halo emitted by the trail without altering the trail core (0 disables trail glow)"
+        ),
+        "bloomDiffusion": ("外发光扩散范围", "Glow Spread Radius"),
+        "bloomDiffusionHelp": (
+            "控制外发光光晕向外弥散的半径大小",
+            "Controls how far the outer glow halo diffuses outward"
+        ),
+        "bloomStrength": ("全局外发光倍率", "Overall Glow Strength"),
+        "bloomStrengthHelp": (
+            "同时缩放尾迹与点击外发光的整体叠加强度（0 为关闭全部外发光）",
+            "Scales the combined outer glow intensity for both trail and clicks (0 turns off all glow)"
+        ),
+        "clickShardSpeedScale": ("点击扩散速率", "Click Spread Speed"),
+        "clickShardSpeedScaleHelp": (
+            "控制点击时粒子向外飞散的速度倍率（1.00 为原版）",
+            "Multiplier for how fast click particles scatter outward (1.00 is original)"
+        ),
+        "clickShardSpreadScale": ("点击扩散幅度", "Click Spread Range"),
+        "clickShardSpreadScaleHelp": (
+            "控制点击时粒子向外扩散的距离与范围倍率（1.00 为原版）",
+            "Multiplier for how far click particles spread outward from the click point (1.00 is original)"
+        ),
     ]
 
     /// Japanese strings; a key missing here falls back to English. Kept
@@ -206,9 +274,9 @@ enum L10n {
         "resetConfirm": "すべてのエフェクト設定をデフォルトに戻しますか?",
         "cancel": "キャンセル",
         "trailThickness": "トレイルの太さ",
-        "trailGlow": "トレイルの光の強さ",
+        "trailGlow": "トレイル外発光強度",
         "clickSize": "クリックエフェクトのサイズ",
-        "clickBrightness": "クリックエフェクトの明るさ",
+        "clickBrightness": "クリックハイライト強度",
         "clickDiskOpacity": "中心円の不透明度",
         "triangleScale": "パーティクルのサイズ",
         "triangleOpacity": "パーティクルの不透明度",
@@ -275,7 +343,42 @@ enum L10n {
         "disabledAppsDrop": ".appをここにドロップ",
         "sectionGeneral": "一般",
         "sectionAppearance": "外観",
+        "sectionClickEffect": "クリックエフェクト",
+        "sectionTrail": "トレイル",
+        "sectionGlow": "外発光",
+        "sectionParticles": "パーティクル",
         "sectionUpdates": "更新情報",
+        "trailOnlyWhenHolding": "長押し中のみトレイルを表示",
+        "trailOnlyWhenHoldingHelp": "オンにすると、マウスボタンを押しながらドラッグしたときだけ表示されます",
+        "shardsOnlyWhenHolding": "長押し中のみパーティクルを表示",
+        "shardsOnlyWhenHoldingHelp": "オンにすると、移動時のパーティクルはマウスボタンを押している間だけ表示されます",
+        "holdParticlesEnabled": "長押し中にパーティクルを連続表示",
+        "holdParticlesRate": "長押しパーティクル倍率",
+        "holdParticlesRateHelp": "1.00でトレイルに伴うパーティクル量と同等（範囲 0–5）",
+        "rightClickColorAction": "右クリックの色",
+        "middleClickColorAction": "中クリックの色",
+        "clickButtonSameAsLeft": "左クリックと同じ",
+        "clickButtonChangeColor": "色を変更",
+        "clickColorMode": "色の指定",
+        "clickColor": "クリックカラー",
+        "clickColorEnd": "クリック終端色",
+        "colorModeOffset": "オフセット",
+        "hueOffset": "色相オフセット",
+        "saturationOffset": "彩度オフセット",
+        "valueOffset": "明度オフセット",
+        "colorOffsetHelp": "左クリックの色に色相・彩度・明度のオフセットを重ねます（複数併用可）",
+        "clickBrightnessHelp": "クリック円・リング・パーティクル本体のハイライト露光を上げます（1.00が既定、高いほど白く光ります）",
+        "clickGlowStrength": "クリック外発光強度",
+        "clickGlowStrengthHelp": "クリック円とリングから広がる外発光の強さ（0で外発光なし）",
+        "trailGlowHelp": "トレイル本体を変えず、周囲に広がる外発光の強さだけを調整します（0で外発光なし）",
+        "bloomDiffusion": "外発光の広がり",
+        "bloomDiffusionHelp": "外発光の光輪が周囲へ広がる範囲を調整します",
+        "bloomStrength": "全体外発光倍率",
+        "bloomStrengthHelp": "トレイルとクリック双方の外発光をまとめて調整します（0で全体オフ）",
+        "clickShardSpeedScale": "クリック拡散速度",
+        "clickShardSpeedScaleHelp": "クリック時にパーティクルが外へ広がる速度倍率（1.00が既定）",
+        "clickShardSpreadScale": "クリック拡散範囲",
+        "clickShardSpreadScaleHelp": "クリック地点からパーティクルが広がる距離と範囲の倍率（1.00が既定）",
     ]
 
     /// Localized string for `key` in the resolved language.

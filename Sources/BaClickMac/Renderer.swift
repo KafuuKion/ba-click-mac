@@ -154,6 +154,28 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// `refreshBloomResolution()`.
     var bloomResolutionScale: CGFloat = 0.5
 
+    struct ButtonColorCache {
+        var isCustom = false
+        var mode: ClickOverrideColorMode = .original
+        var start = SIMD3<Float>(repeating: 255)
+        var end = SIMD3<Float>(repeating: 255)
+        var hueOffset: Float = 0
+        var saturationOffset: Float = 0
+        var valueOffset: Float = 0
+
+        static func from(_ config: ClickButtonColorConfig) -> ButtonColorCache {
+            ButtonColorCache(
+                isCustom: config.isCustomColor,
+                mode: config.resolvedMode,
+                start: ColorHex.bytes255(config.color),
+                end: ColorHex.bytes255(config.colorEnd),
+                hueOffset: config.hueOffset,
+                saturationOffset: config.saturationOffset,
+                valueOffset: config.valueOffset
+            )
+        }
+    }
+
     private struct ColorCache {
         var trailMode: TrailColorMode = .original
         var trailIsSampled = false
@@ -185,6 +207,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         var bloomInner: SIMD3<Float> = EffectColoring.originalBloomInner
         var bloomOuter: SIMD3<Float> = EffectColoring.originalBloomInner
         var bloomTintMix: Float = EffectColoring.bloomMix
+        var rightClick = ButtonColorCache()
+        var middleClick = ButtonColorCache()
     }
 
     private struct CachedThemeAsset {
@@ -463,6 +487,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         cache.bloomInner = tints.inner
         cache.bloomOuter = tints.outer
         cache.bloomTintMix = EffectColoring.bloomTintMix(mode: settings.glowColorMode)
+        cache.rightClick = ButtonColorCache.from(settings.rightClickColor)
+        cache.middleClick = ButtonColorCache.from(settings.middleClickColor)
         colorCache = cache
     }
 
@@ -497,6 +523,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         particleSystem.diskLifetimeMs = Double(settings.diskLifetimeMs)
         particleSystem.ringLifetimeMs = Double(settings.ringLifetimeMs)
         particleSystem.clickShardLifetimeMs = Double(settings.clickShardLifetimeMs)
+        particleSystem.clickShardSpeedScale = settings.clickShardSpeedScale
+        particleSystem.clickShardSpreadScale = settings.clickShardSpreadScale
+        particleSystem.holdParticlesEnabled = settings.holdParticlesEnabled
+        particleSystem.holdParticlesRate = settings.holdParticlesRate
+        particleSystem.rightClickColor = settings.rightClickColor
+        particleSystem.middleClickColor = settings.middleClickColor
     }
 
     func draw(in view: MTKView) {
@@ -735,11 +767,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         // VISIBLE pass never drops below 1.0 — below that only the glow
         // fades, otherwise 0 would paint the sprites BLACK (color x 0 with
         // alpha intact) instead of the plain blue "glow off" look.
-        var diskEmission = BAEffect.disk.emission * (sceneTarget ? settings.clickBloomStrength : 1.0) * max(settings.clickBrightness, 1.0)
+        var diskEmission = BAEffect.disk.emission * (sceneTarget ? max(settings.clickBloomStrength, 0.0) : max(settings.clickBrightness, 1.0))
         encoder.setFragmentBytes(&diskEmission, length: MemoryLayout<Float>.size, index: 2)
         drawTextured(vertices: disk, texture: circleTexture, pipeline: diskPipeline, encoder: encoder)
 
-        var ringEmission = BAEffect.rings.hdrIntensity * (sceneTarget ? settings.clickBloomStrength : 1.0) * max(settings.clickBrightness, 1.0)
+        var ringEmission = BAEffect.rings.hdrIntensity * (sceneTarget ? max(settings.clickBloomStrength, 0.0) : max(settings.clickBrightness, 1.0))
         encoder.setFragmentBytes(&ringEmission, length: MemoryLayout<Float>.size, index: 2)
         drawRing(vertices: ring, texture: ringTexture, pipeline: ringPipeline, encoder: encoder)
 
@@ -769,6 +801,48 @@ final class Renderer: NSObject, MTKViewDelegate {
         case glow
     }
 
+    static func resolveButtonColor(
+        button: ClickButton,
+        progress: Float,
+        original: SIMD3<Float>,
+        leftColor: SIMD3<Float>,
+        sampledTint: SIMD3<Float>?,
+        cache: ButtonColorCache
+    ) -> SIMD3<Float> {
+        guard button != .left, cache.isCustom else {
+            return leftColor
+        }
+        switch cache.mode {
+        case .original:
+            return original
+        case .solid:
+            return cache.start
+        case .gradient:
+            let u = min(max(progress, 0), 1)
+            return cache.start + (cache.end - cache.start) * u
+        case .random, .randomHue:
+            return sampledTint ?? original
+        case .offset:
+            return EffectColoring.applyHSVOffset(
+                leftColor,
+                hueDegrees: cache.hueOffset,
+                saturationDelta: cache.saturationOffset,
+                valueDelta: cache.valueOffset
+            )
+        }
+    }
+
+    private func buttonColorCache(for button: ClickButton) -> ButtonColorCache {
+        switch button {
+        case .left:
+            return ButtonColorCache()
+        case .right:
+            return colorCache.rightClick
+        case .middle:
+            return colorCache.middleClick
+        }
+    }
+
     private func appendDisks(to vertices: inout [TexturedVertex], colorSource: PartColorSource) {
         for burst in particleSystem.bursts {
             let progress = Float(burst.ageMs / max(particleSystem.diskLifetimeMs, 1))
@@ -781,13 +855,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             // the disk matches the arcs' radius (both ~0.12 world units).
             let size = BAEffect.disk.radius * 2 * settings.diskScale * BAEval.hermite(BAEffect.disk.sizeKeys, progress) * scale
             let original = BAEval.color(BAEffect.disk.colorKeys, progress)
-            let color: SIMD3<Float>
+            let leftColor: SIMD3<Float>
             if colorSource == .glow, let tint = burst.glowTint {
-                color = tint
+                leftColor = tint
             } else if colorCache.diskIsSampled, let tint = burst.diskTint {
-                color = tint
+                leftColor = tint
             } else {
-                color = Renderer.cachedPartColor(
+                leftColor = Renderer.cachedPartColor(
                     mode: colorCache.diskMode,
                     start: colorCache.diskStart,
                     end: colorCache.diskEnd,
@@ -795,6 +869,14 @@ final class Renderer: NSObject, MTKViewDelegate {
                     t: progress
                 )
             }
+            let color = Renderer.resolveButtonColor(
+                button: burst.button,
+                progress: progress,
+                original: original,
+                leftColor: leftColor,
+                sampledTint: colorSource == .glow ? burst.glowTint : burst.diskTint,
+                cache: buttonColorCache(for: burst.button)
+            )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.disk.emission)
             appendTexturedSprite(
                 center: burst.position,
@@ -819,13 +901,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             // Original Custom1.x dissolve is a linear key curve (1 -> 0 -> 1).
             let dissolve = BAEval.number(BAEffect.rings.dissolveKeys, progress)
             let original = BAEval.color(BAEffect.rings.colorKeys, progress)
-            let color: SIMD3<Float>
+            let leftColor: SIMD3<Float>
             if colorSource == .glow, let tint = burst.glowTint {
-                color = tint
+                leftColor = tint
             } else if colorCache.ringIsSampled, let tint = burst.ringTint {
-                color = tint
+                leftColor = tint
             } else {
-                color = Renderer.cachedPartColor(
+                leftColor = Renderer.cachedPartColor(
                     mode: colorCache.ringMode,
                     start: colorCache.ringStart,
                     end: colorCache.ringEnd,
@@ -833,6 +915,14 @@ final class Renderer: NSObject, MTKViewDelegate {
                     t: progress
                 )
             }
+            let color = Renderer.resolveButtonColor(
+                button: burst.button,
+                progress: progress,
+                original: original,
+                leftColor: leftColor,
+                sampledTint: colorSource == .glow ? burst.glowTint : burst.ringTint,
+                cache: buttonColorCache(for: burst.button)
+            )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.rings.hdrIntensity)
 
             let widthMultiplier = BAEval.lerp(BAEffect.rings.widthStart, BAEffect.rings.widthEnd, progress)
@@ -878,9 +968,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             guard size > 0.5 else { continue }
 
             let original = BAEval.color(BAEffect.shards.colorKeys, progress)
-            let color: SIMD3<Float>
+            let leftColor: SIMD3<Float>
             if colorCache.particleIsGradient {
-                color = Renderer.cachedPartColor(
+                leftColor = Renderer.cachedPartColor(
                     mode: .gradient,
                     start: colorCache.particleStart,
                     end: colorCache.particleEnd,
@@ -888,8 +978,16 @@ final class Renderer: NSObject, MTKViewDelegate {
                     t: Float(progress)
                 )
             } else {
-                color = shard.tint ?? original
+                leftColor = shard.tint ?? original
             }
+            let color = Renderer.resolveButtonColor(
+                button: shard.button,
+                progress: progress,
+                original: original,
+                leftColor: leftColor,
+                sampledTint: shard.tint,
+                cache: buttonColorCache(for: shard.button)
+            )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
             if let cachedTheme, let id = shard.themeId {
                 appendTexturedSprite(

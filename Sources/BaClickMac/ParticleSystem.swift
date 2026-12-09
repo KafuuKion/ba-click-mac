@@ -15,6 +15,7 @@ struct ClickBurst {
     var ageMs: Double
     var diskRotation: Float
     var rings: [RingParticle]
+    var button: ClickButton = .left
     /// Picked at spawn when disk color mode is random. nil uses original keyframes.
     var diskTint: SIMD3<Float>? = nil
     /// Picked independently of `diskTint` when ring color mode is random.
@@ -34,6 +35,10 @@ struct ShardParticle {
     var themeId: String?
     /// Optional 0...255 RGB tint. nil uses the original BA color keyframes.
     var tint: SIMD3<Float>?
+    var button: ClickButton = .left
+    /// Remaining outward travel in px for click shards so speed scaling never
+    /// overshoots the configured spread amplitude; nil for trail/hold shards.
+    var remainingTravel: Float? = nil
 }
 
 struct TrailPoint {
@@ -55,6 +60,7 @@ final class ParticleSystem {
     var trail: [TrailPoint] = []
 
     private(set) var pendingClicks: [SIMD2<Float>] = []
+    private var pendingClickButtons: [ClickButton] = []
     private var scale: Float = 1
     var ringScale: Float = 1
     var shardScale: Float = 1
@@ -93,6 +99,12 @@ final class ParticleSystem {
     var diskLifetimeMs: Double = Double(BAEffect.disk.lifetimeMs)
     var ringLifetimeMs: Double = Double(BAEffect.rings.lifetimeMs)
     var clickShardLifetimeMs: Double = 650
+    var clickShardSpeedScale: Float = FXSettings.defaultClickShardSpeedScale
+    var clickShardSpreadScale: Float = FXSettings.defaultClickShardSpreadScale
+    var holdParticlesEnabled: Bool = FXSettings.defaultHoldParticlesEnabled
+    var holdParticlesRate: Float = FXSettings.defaultHoldParticlesRate
+    var rightClickColor: ClickButtonColorConfig = FXSettings.defaultRightClickColor
+    var middleClickColor: ClickButtonColorConfig = FXSettings.defaultMiddleClickColor
     private var lastTime: Double = 0
     private var lastTrailPoint: SIMD2<Float> = .zero
     private var lastPointerPosition: SIMD2<Float>?
@@ -100,13 +112,18 @@ final class ParticleSystem {
     /// `trailAnchorTimeout` are stale and must not spawn shards.
     private var lastPointerTime: Double?
     private var trailDistanceSinceShard: Float = 0
+    private var lastHoldUpdateTime: Double?
+    private var holdSpawnAccumulator: Double = 0
+
+    static let baseHoldSpawnsPerSecond: Double = 12.0
 
     func setViewportHeight(_ height: CGFloat) {
         scale = Float(max(height, 1)) / BAEffect.referenceHeight
     }
 
-    func addClick(at position: SIMD2<Float>) {
+    func addClick(at position: SIMD2<Float>, button: ClickButton = .left) {
         pendingClicks.append(position)
+        pendingClickButtons.append(button)
     }
 
     /// Draw size for a shard/triangle. `triangleScale` is the global size
@@ -136,20 +153,32 @@ final class ParticleSystem {
     }
 
     func addTrailPoint(at position: SIMD2<Float>) {
-        let now = CACurrentMediaTime()
-        let trailWasEmpty = trail.isEmpty
+        addPointerSample(at: position, emitTrail: true, emitShards: true, button: .left)
+    }
 
-        if let previous = lastPointerPosition,
+    func addPointerSample(
+        at position: SIMD2<Float>,
+        emitTrail: Bool,
+        emitShards: Bool,
+        button: ClickButton = .left
+    ) {
+        let now = CACurrentMediaTime()
+
+        if emitShards,
+           let previous = lastPointerPosition,
            let anchorTime = lastPointerTime,
            now - anchorTime <= Self.trailAnchorTimeout {
             let delta = position - previous
             let length = simd_length(delta)
             if length > 0 {
-                spawnTrailShards(from: previous, to: position, distance: length)
+                spawnTrailShards(from: previous, to: position, distance: length, button: button)
             }
         }
         lastPointerPosition = position
         lastPointerTime = now
+
+        guard emitTrail else { return }
+        let trailWasEmpty = trail.isEmpty
 
         let minDistance = BAEffect.trail.minVertexDistance * scale
         let gap = trailWasEmpty ? 0 : simd_distance(lastTrailPoint, position)
@@ -236,10 +265,12 @@ final class ParticleSystem {
             lastTime = now
         }
 
-        for position in pendingClicks {
-            spawnClick(at: position)
+        for index in pendingClicks.indices {
+            let button = index < pendingClickButtons.count ? pendingClickButtons[index] : .left
+            spawnClick(at: pendingClicks[index], button: button)
         }
         pendingClicks.removeAll()
+        pendingClickButtons.removeAll()
 
         let deltaMs = (now - lastTime) * 1000
         if deltaMs > 0 {
@@ -275,6 +306,7 @@ final class ParticleSystem {
         shards.removeAll()
         trail.removeAll()
         pendingClicks.removeAll()
+        pendingClickButtons.removeAll()
         glowTint = nil
         lastTrailPoint = .zero
         lastPointerPosition = nil
@@ -282,11 +314,49 @@ final class ParticleSystem {
         trailDistanceSinceShard = 0
         trailHueState.reset()
         glowHueState.reset()
+        resetHoldState()
+    }
+
+    func resetHoldState() {
+        lastHoldUpdateTime = nil
+        holdSpawnAccumulator = 0
+    }
+
+    func updateHoldShards(at position: SIMD2<Float>, button: ClickButton, now: Double) {
+        guard holdParticlesEnabled, holdParticlesRate > 0 else {
+            resetHoldState()
+            return
+        }
+        guard let prev = lastHoldUpdateTime else {
+            lastHoldUpdateTime = now
+            return
+        }
+        lastHoldUpdateTime = now
+        let dt = min(max(now - prev, 0), 0.1)
+        holdSpawnAccumulator += dt * Self.baseHoldSpawnsPerSecond * Double(holdParticlesRate)
+        let count = Int(holdSpawnAccumulator)
+        guard count > 0 else { return }
+        holdSpawnAccumulator -= Double(count)
+        for _ in 0..<count {
+            guard shards.count < BAEffect.shards.maxCount else { break }
+            spawnTrailShard(at: position, button: button)
+        }
     }
 
     // MARK: - Spawning
 
-    private func spawnClick(at position: SIMD2<Float>) {
+    private func customColorConfig(for button: ClickButton) -> ClickButtonColorConfig? {
+        switch button {
+        case .left:
+            return nil
+        case .right:
+            return rightClickColor.isCustomColor ? rightClickColor : nil
+        case .middle:
+            return middleClickColor.isCustomColor ? middleClickColor : nil
+        }
+    }
+
+    private func spawnClick(at position: SIMD2<Float>, button: ClickButton = .left) {
         var rings: [RingParticle] = []
         for _ in 0..<BAEffect.rings.count {
             let angularBlend = Float.random(in: 0...1)
@@ -300,13 +370,83 @@ final class ParticleSystem {
             )
         }
 
-        let clickGlowTint = EffectColoring.pickedTint(
-            mode: glowColorMode,
-            palette: glowPalette,
-            roll: colorRoll(),
-            saturation: glowHueSaturation,
-            value: glowHueValue
-        )
+        let clickGlowTint: SIMD3<Float>?
+        let diskTint: SIMD3<Float>?
+        let ringTint: SIMD3<Float>?
+        if let custom = customColorConfig(for: button) {
+            switch custom.resolvedMode {
+            case .random, .randomHue:
+                clickGlowTint = EffectColoring.pickedTint(
+                    mode: custom.colorMode,
+                    palette: custom.palette,
+                    roll: colorRoll(),
+                    saturation: custom.hueSaturation,
+                    value: custom.hueValue
+                )
+                diskTint = EffectColoring.pickedTint(
+                    mode: custom.colorMode,
+                    palette: custom.palette,
+                    roll: colorRoll(),
+                    saturation: custom.hueSaturation,
+                    value: custom.hueValue
+                )
+                ringTint = EffectColoring.pickedTint(
+                    mode: custom.colorMode,
+                    palette: custom.palette,
+                    roll: colorRoll(),
+                    saturation: custom.hueSaturation,
+                    value: custom.hueValue
+                )
+            case .offset:
+                clickGlowTint = EffectColoring.pickedTint(
+                    mode: glowColorMode,
+                    palette: glowPalette,
+                    roll: colorRoll(),
+                    saturation: glowHueSaturation,
+                    value: glowHueValue
+                )
+                diskTint = EffectColoring.pickedTint(
+                    mode: diskColorMode,
+                    palette: diskPalette,
+                    roll: colorRoll(),
+                    saturation: diskHueSaturation,
+                    value: diskHueValue
+                )
+                ringTint = EffectColoring.pickedTint(
+                    mode: ringColorMode,
+                    palette: ringPalette,
+                    roll: colorRoll(),
+                    saturation: ringHueSaturation,
+                    value: ringHueValue
+                )
+            case .original, .solid, .gradient:
+                clickGlowTint = nil
+                diskTint = nil
+                ringTint = nil
+            }
+        } else {
+            clickGlowTint = EffectColoring.pickedTint(
+                mode: glowColorMode,
+                palette: glowPalette,
+                roll: colorRoll(),
+                saturation: glowHueSaturation,
+                value: glowHueValue
+            )
+            diskTint = EffectColoring.pickedTint(
+                mode: diskColorMode,
+                palette: diskPalette,
+                roll: colorRoll(),
+                saturation: diskHueSaturation,
+                value: diskHueValue
+            )
+            ringTint = EffectColoring.pickedTint(
+                mode: ringColorMode,
+                palette: ringPalette,
+                roll: colorRoll(),
+                saturation: ringHueSaturation,
+                value: ringHueValue
+            )
+        }
         glowTint = clickGlowTint
         bursts.append(
             ClickBurst(
@@ -314,20 +454,9 @@ final class ParticleSystem {
                 ageMs: 0,
                 diskRotation: Float.random(in: 0..<(2 * .pi)),
                 rings: rings,
-                diskTint: EffectColoring.pickedTint(
-                    mode: diskColorMode,
-                    palette: diskPalette,
-                    roll: colorRoll(),
-                    saturation: diskHueSaturation,
-                    value: diskHueValue
-                ),
-                ringTint: EffectColoring.pickedTint(
-                    mode: ringColorMode,
-                    palette: ringPalette,
-                    roll: colorRoll(),
-                    saturation: ringHueSaturation,
-                    value: ringHueValue
-                ),
+                button: button,
+                diskTint: diskTint,
+                ringTint: ringTint,
                 glowTint: clickGlowTint
             )
         )
@@ -335,28 +464,35 @@ final class ParticleSystem {
         let speedRange = BAEffect.shards.clickSpeedMin...BAEffect.shards.clickSpeedMax
         let sizeRange = BAEffect.shards.sizeMin...BAEffect.shards.sizeMax
         let lifetimeRange = clickShardLifetimeRange()
+        let spread = max(clickShardSpreadScale, 0)
+        let speedFactor = max(clickShardSpeedScale, 0)
 
         for _ in 0..<BAEffect.shards.clickCount {
             let angle = Float.random(in: 0..<(2 * .pi))
-            let speed = Float.random(in: speedRange) * scale * shardScale
-            let radius = BAEffect.shards.clickRadius * scale * shardScale
-            let velocity = SIMD2<Float>(cos(angle), sin(angle)) * speed
+            let dir = SIMD2<Float>(cos(angle), sin(angle))
+            let baseSpeed = Float.random(in: speedRange) * scale * shardScale
+            let lifetimeMs = Double(Float.random(in: lifetimeRange))
+            let radius = BAEffect.shards.clickRadius * scale * shardScale * spread
+            let velocity = dir * (baseSpeed * spread * speedFactor)
+            let maxTravel = baseSpeed * Float(lifetimeMs / 1000) * spread
             shards.append(
                 ShardParticle(
-                    position: position + SIMD2<Float>(cos(angle), sin(angle)) * radius,
+                    position: position + dir * radius,
                     velocity: velocity,
                     ageMs: 0,
-                    lifetimeMs: Double(Float.random(in: lifetimeRange)),
+                    lifetimeMs: lifetimeMs,
                     size: Float.random(in: sizeRange) * scale * shardScale,
                     textureFrame: Int.random(in: 0...1),
                     themeId: ThemeSampler.pickId(assets: themeAssets, roll: themePickRoll()),
-                    tint: nextShardTint()
+                    tint: nextShardTint(for: button),
+                    button: button,
+                    remainingTravel: maxTravel
                 )
             )
         }
     }
 
-    private func spawnTrailShards(from: SIMD2<Float>, to: SIMD2<Float>, distance: Float) {
+    private func spawnTrailShards(from: SIMD2<Float>, to: SIMD2<Float>, distance: Float, button: ClickButton = .left) {
         let spacing = max(1, BAEffect.shards.trailSpacing * scale)
         let combined = trailDistanceSinceShard + distance
         let strides = Int(combined / spacing)
@@ -369,7 +505,7 @@ final class ParticleSystem {
             let travelled = spacing - trailDistanceSinceShard + Float(stride) * spacing
             let progress = min(1, travelled / distance)
             let position = from + (to - from) * progress
-            spawnTrailShard(at: position)
+            spawnTrailShard(at: position, button: button)
             if shards.count >= BAEffect.shards.maxCount {
                 break
             }
@@ -377,7 +513,7 @@ final class ParticleSystem {
         trailDistanceSinceShard = combined.truncatingRemainder(dividingBy: spacing)
     }
 
-    private func spawnTrailShard(at position: SIMD2<Float>) {
+    private func spawnTrailShard(at position: SIMD2<Float>, button: ClickButton = .left) {
         let angle = Float.random(in: 0..<(2 * .pi))
         let speed = Float.random(in: BAEffect.shards.trailSpeedMin...BAEffect.shards.trailSpeedMax) * scale * shardScale
         let radius = BAEffect.shards.trailRadius * scale * shardScale
@@ -393,7 +529,8 @@ final class ParticleSystem {
                 size: Float.random(in: BAEffect.shards.sizeMin...BAEffect.shards.sizeMax) * scale * shardScale,
                 textureFrame: Int.random(in: 0...1),
                 themeId: ThemeSampler.pickId(assets: themeAssets, roll: themePickRoll()),
-                tint: nextShardTint()
+                tint: nextShardTint(for: button),
+                button: button
             )
         )
     }
@@ -406,8 +543,24 @@ final class ParticleSystem {
         return (center - spread)...(center + spread)
     }
 
-    private func nextShardTint() -> SIMD3<Float>? {
-        EffectColoring.shardTint(
+    private func nextShardTint(for button: ClickButton = .left) -> SIMD3<Float>? {
+        if let custom = customColorConfig(for: button) {
+            switch custom.resolvedMode {
+            case .random, .randomHue:
+                return EffectColoring.pickedTint(
+                    mode: custom.colorMode,
+                    palette: custom.palette,
+                    roll: colorRoll(),
+                    saturation: custom.hueSaturation,
+                    value: custom.hueValue
+                )
+            case .offset:
+                break
+            case .original, .solid, .gradient:
+                return nil
+            }
+        }
+        return EffectColoring.shardTint(
             mode: particleColorMode,
             colorHex: particleColorHex,
             palette: particlePalette,
@@ -474,7 +627,20 @@ final class ParticleSystem {
         let seconds = Float(deltaMs / 1000)
         for index in shards.indices {
             shards[index].ageMs += deltaMs
-            shards[index].position += shards[index].velocity * seconds
+            if let remaining = shards[index].remainingTravel {
+                guard remaining > 0 else { continue }
+                let stepVec = shards[index].velocity * seconds
+                let stepLen = simd_length(stepVec)
+                if stepLen > remaining, stepLen > 0 {
+                    shards[index].position += stepVec * (remaining / stepLen)
+                    shards[index].remainingTravel = 0
+                } else {
+                    shards[index].position += stepVec
+                    shards[index].remainingTravel = remaining - stepLen
+                }
+            } else {
+                shards[index].position += shards[index].velocity * seconds
+            }
         }
     }
 }

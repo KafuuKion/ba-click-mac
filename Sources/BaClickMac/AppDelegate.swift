@@ -129,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let stallThreshold: TimeInterval = 0.5
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMainMenu()
         setupStatusItem()
 
         guard !NSScreen.screens.isEmpty || NSScreen.main != nil else {
@@ -318,26 +319,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onMouseDown = { [weak self] point in
             guard let self, self.acceptsEffectInput else { return }
             self.startRenderTimer() // wake the idle-stopped render loop
-            self.addClick(at: point)
+            self.addClick(at: point, button: .left)
         }
         monitor.onRightMouseDown = { [weak self] point in
             guard let self, self.acceptsEffectInput, self.store.model.rightClickEnabled else { return }
             self.startRenderTimer()
-            self.addClick(at: point)
+            self.addClick(at: point, button: .right)
         }
         monitor.onMiddleMouseDown = { [weak self] point in
             guard let self, self.acceptsEffectInput, self.store.model.middleClickEnabled else { return }
             self.startRenderTimer()
-            self.addClick(at: point)
+            self.addClick(at: point, button: .middle)
         }
         monitor.onMouseDrag = { [weak self] _ in
             guard let self, self.acceptsEffectInput else { return }
             self.startRenderTimer()
         }
         monitor.onMouseMove = { [weak self] _ in
-            // Trail follows a free move only when "always visible" is on;
-            // dragging (left button held) always wakes it.
-            guard let self, self.acceptsEffectInput, self.store.model.trailAlwaysVisible else { return }
+            // Wake on free movement when either the trail or movement shards
+            // are enabled without holding a button.
+            guard let self,
+                  self.acceptsEffectInput,
+                  self.store.model.trailAlwaysVisible || !self.store.model.shardsOnlyWhenHolding else {
+                return
+            }
             self.startRenderTimer()
         }
         monitor.start()
@@ -439,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Feed a click (global point) to the overlay that owns that display.
-    private func addClick(at globalPoint: NSPoint) {
+    private func addClick(at globalPoint: NSPoint, button: ClickButton = .left) {
         // While the overlays are intentionally off screen, clicks belong to
         // the screenshot UI (or the app behind a hidden fullscreen overlay).
         // Do not queue them: ParticleSystem would replay every burst when the
@@ -447,7 +452,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard acceptsEffectInput else { return }
         store.registerClick()
         guard let routed = overlay(containing: globalPoint) else { return }
-        routed.overlay.renderer.particleSystem.addClick(at: routed.localPoint)
+        routed.overlay.renderer.particleSystem.addClick(at: routed.localPoint, button: button)
+    }
+
+    private func heldClickButton() -> ClickButton? {
+        let pressed = NSEvent.pressedMouseButtons
+        if (pressed & 0b001) != 0 { return .left }
+        if (pressed & 0b010) != 0, store.model.rightClickEnabled { return .right }
+        if (pressed & 0b100) != 0, store.model.middleClickEnabled { return .middle }
+        return nil
     }
 
     /// Route a global point to the overlay whose display contains it (the
@@ -706,23 +719,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let drawNow = drawPacer.shouldDraw(at: now, budget: currentRenderInterval)
+        let heldButton = acceptsEffectInput ? heldClickButton() : nil
+        let holdActive = acceptsEffectInput && store.model.holdParticlesEnabled && store.model.holdParticlesRate > 0
         if acceptsEffectInput {
             // Bit 0 = left, bit 1 = right, bit 2 = middle (button 3). Any held
-            // button feeds the trail so right/middle drags also draw it when
-            // "always visible" is off.
+            // button feeds the trail/shards when "only while holding" is on.
             let dragging = (NSEvent.pressedMouseButtons & 0b111) != 0
-            if store.model.trailAlwaysVisible || dragging {
+            let wantTrail = store.model.trailAlwaysVisible || dragging
+            let wantMoveShards = !store.model.shardsOnlyWhenHolding || dragging
+            if wantTrail || wantMoveShards {
                 let point = NSEvent.mouseLocation
                 if point != lastSampledMouseLocation {
                     lastSampledMouseLocation = point
-                    // The trail point belongs to the display the cursor is on.
+                    // The sample belongs to the display the cursor is on.
                     if let routed = overlay(containing: point) {
-                        routed.overlay.renderer.particleSystem.addTrailPoint(at: routed.localPoint)
+                        routed.overlay.renderer.particleSystem.addPointerSample(
+                            at: routed.localPoint,
+                            emitTrail: wantTrail,
+                            emitShards: wantMoveShards,
+                            button: heldButton ?? .left
+                        )
                     }
                 }
             } else {
                 lastSampledMouseLocation = nil
             }
+            if holdActive, let button = heldButton {
+                let point = NSEvent.mouseLocation
+                let routed = overlay(containing: point)
+                for ov in overlays {
+                    if let routed, ov === routed.overlay {
+                        ov.renderer.particleSystem.updateHoldShards(
+                            at: routed.localPoint,
+                            button: button,
+                            now: now
+                        )
+                    } else {
+                        ov.renderer.particleSystem.resetHoldState()
+                    }
+                }
+            } else {
+                overlays.forEach { $0.renderer.particleSystem.resetHoldState() }
+            }
+        } else {
+            lastSampledMouseLocation = nil
+            overlays.forEach { $0.renderer.particleSystem.resetHoldState() }
         }
         // Skipped draws only delay the repaint; the accumulated trail points
         // are all rendered on the next draw, so nothing is lost. Per-display:
@@ -786,7 +827,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.renderer.refreshBloomResolution()
         }
         // Nothing left on any screen -> stop until the next interaction.
-        if !screenDirty, !overlays.contains(where: { $0.renderer.particleSystem.hasActiveParticles() }) {
+        let holdEmitting = holdActive && heldButton != nil
+        if !holdEmitting, !screenDirty, !overlays.contains(where: { $0.renderer.particleSystem.hasActiveParticles() }) {
             stopRenderTimer()
         }
     }
@@ -911,6 +953,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             bloomState,
             renderer?.particleSystem.trail.count ?? 0
         )
+    }
+
+    /// Minimal Edit menu so standard shortcuts (⌘A/C/X/V/Z/⇧⌘Z) route to
+    /// focused text fields when the panel or color picker is active.
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appSubmenu = NSMenu()
+        appSubmenu.addItem(NSMenuItem(title: L10n.t("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appItem.submenu = appSubmenu
+
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z"))
+        editMenu.addItem(.separator())
+        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        NSApp.mainMenu = mainMenu
     }
 
     /// Menu bar (status) icon using the Blue Archive bar icon.

@@ -71,6 +71,18 @@ final class SettingsStore: ObservableObject {
         )
     }
 
+    /// Inverted binding for "Show Trail Only While Holding": keeps persisted
+    /// `trailAlwaysVisible` compatible with older settings files.
+    func trailOnlyWhenHoldingBinding() -> Binding<Bool> {
+        Binding(
+            get: { !self.model.trailAlwaysVisible },
+            set: { onlyWhenHolding in
+                self.model.trailAlwaysVisible = !onlyWhenHolding
+                self.changed()
+            }
+        )
+    }
+
     /// Count one click effect (no-op unless the statistics toggle is on);
     /// persisted with the usual debounced write.
     func registerClick() {

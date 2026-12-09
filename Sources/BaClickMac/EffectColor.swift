@@ -155,6 +155,92 @@ enum ParticleColorMode: String, CaseIterable {
     }
 }
 
+enum ClickButton: String, Codable, Equatable {
+    case left
+    case right
+    case middle
+}
+
+enum ClickButtonAction: String, CaseIterable, Codable {
+    case sameAsLeft
+    case customColor
+}
+
+enum ClickOverrideColorMode: String, CaseIterable, Codable {
+    case original
+    case solid
+    case gradient
+    case random
+    case randomHue
+    case offset
+}
+
+struct ClickButtonColorConfig: Codable, Equatable {
+    static let hueOffsetMin: Float = -180
+    static let hueOffsetMax: Float = 180
+    static let componentOffsetMin: Float = -1
+    static let componentOffsetMax: Float = 1
+
+    var action: String
+    var colorMode: String
+    var color: String
+    var colorEnd: String
+    var palette: [WeightedColor]
+    var hueSaturation: Float
+    var hueValue: Float
+    var hueOffset: Float
+    var saturationOffset: Float
+    var valueOffset: Float
+
+    var isCustomColor: Bool {
+        action == ClickButtonAction.customColor.rawValue
+    }
+
+    var resolvedMode: ClickOverrideColorMode {
+        ClickOverrideColorMode(rawValue: colorMode) ?? .original
+    }
+
+    init(
+        action: String = ClickButtonAction.sameAsLeft.rawValue,
+        colorMode: String = ClickOverrideColorMode.original.rawValue,
+        color: String = ColorHex.defaultRing,
+        colorEnd: String = ColorHex.defaultRingEnd,
+        palette: [WeightedColor] = [],
+        hueSaturation: Float = EffectColoring.defaultHueSaturation,
+        hueValue: Float = EffectColoring.defaultHueValue,
+        hueOffset: Float = 0,
+        saturationOffset: Float = 0,
+        valueOffset: Float = 0
+    ) {
+        self.action = ClickButtonAction(rawValue: action)?.rawValue ?? ClickButtonAction.sameAsLeft.rawValue
+        self.colorMode = ClickOverrideColorMode(rawValue: colorMode)?.rawValue ?? ClickOverrideColorMode.original.rawValue
+        self.color = ColorHex.normalize(color) ?? ColorHex.defaultRing
+        self.colorEnd = ColorHex.normalize(colorEnd) ?? ColorHex.defaultRingEnd
+        self.palette = palette
+        self.hueSaturation = EffectColoring.clampedHueComponent(hueSaturation)
+        self.hueValue = EffectColoring.clampedHueComponent(hueValue)
+        self.hueOffset = min(max(hueOffset, Self.hueOffsetMin), Self.hueOffsetMax)
+        self.saturationOffset = min(max(saturationOffset, Self.componentOffsetMin), Self.componentOffsetMax)
+        self.valueOffset = min(max(valueOffset, Self.componentOffsetMin), Self.componentOffsetMax)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            action: try c.decodeIfPresent(String.self, forKey: .action) ?? ClickButtonAction.sameAsLeft.rawValue,
+            colorMode: try c.decodeIfPresent(String.self, forKey: .colorMode) ?? ClickOverrideColorMode.original.rawValue,
+            color: try c.decodeIfPresent(String.self, forKey: .color) ?? ColorHex.defaultRing,
+            colorEnd: try c.decodeIfPresent(String.self, forKey: .colorEnd) ?? ColorHex.defaultRingEnd,
+            palette: try c.decodeIfPresent([WeightedColor].self, forKey: .palette) ?? [],
+            hueSaturation: try c.decodeIfPresent(Float.self, forKey: .hueSaturation) ?? EffectColoring.defaultHueSaturation,
+            hueValue: try c.decodeIfPresent(Float.self, forKey: .hueValue) ?? EffectColoring.defaultHueValue,
+            hueOffset: try c.decodeIfPresent(Float.self, forKey: .hueOffset) ?? 0,
+            saturationOffset: try c.decodeIfPresent(Float.self, forKey: .saturationOffset) ?? 0,
+            valueOffset: try c.decodeIfPresent(Float.self, forKey: .valueOffset) ?? 0
+        )
+    }
+}
+
 enum EffectColoring {
     static func isRandomMode(_ mode: String) -> Bool {
         mode == TrailColorMode.random.rawValue
@@ -329,6 +415,22 @@ enum EffectColoring {
         if h >= 1 { h -= 1 }
         let s = ha.s + (hb.s - ha.s) * u
         let v = ha.v + (hb.v - ha.v) * u
+        return hsvBytes(h: h, s: s, v: v)
+    }
+
+    static func applyHSVOffset(
+        _ bytes255: SIMD3<Float>,
+        hueDegrees: Float,
+        saturationDelta: Float,
+        valueDelta: Float
+    ) -> SIMD3<Float> {
+        if hueDegrees == 0 && saturationDelta == 0 && valueDelta == 0 {
+            return bytes255
+        }
+        let base = hsv(of: bytes255)
+        let h = wrapHue(base.h + hueDegrees / 360.0)
+        let s = clampedHueComponent(base.s + saturationDelta)
+        let v = clampedHueComponent(base.v + valueDelta)
         return hsvBytes(h: h, s: s, v: v)
     }
 
