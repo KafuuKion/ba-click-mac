@@ -527,7 +527,6 @@ final class Renderer: NSObject, MTKViewDelegate {
         particleSystem.diskLifetimeMs = Double(settings.diskLifetimeMs)
         particleSystem.ringLifetimeMs = Double(settings.ringLifetimeMs)
         particleSystem.clickShardLifetimeMs = Double(settings.clickShardLifetimeMs)
-        particleSystem.clickShardSpeedScale = settings.clickShardSpeedScale
         particleSystem.clickShardSpreadScale = settings.clickShardSpreadScale
         particleSystem.holdParticlesEnabled = settings.holdParticlesEnabled
         particleSystem.holdParticlesRate = settings.holdParticlesRate

@@ -1725,27 +1725,34 @@ func testClickButtonColorAndHoldFeatures() {
     expect(store.model.trailAlwaysVisible == true, "setting trailOnlyWhenHolding=false sets trailAlwaysVisible=true")
 }
 
-func testClickShardSpeedAndSpread() {
+func testClickShardSpreadAndLifetime() {
     let defaults = FXSettings()
-    expect(approx(defaults.clickShardSpeedScale, 1.0), "default clickShardSpeedScale = 1.0")
     expect(approx(defaults.clickShardSpreadScale, 1.0), "default clickShardSpreadScale = 1.0")
 
-    let clampedJSON = Data(#"{"clickShardSpeedScale":-1.5,"clickShardSpreadScale":9.0}"#.utf8)
+    let clampedJSON = Data(#"{"clickShardSpreadScale":-1.5}"#.utf8)
     let decoded = try! JSONDecoder().decode(FXSettings.self, from: clampedJSON)
-    expect(approx(decoded.clickShardSpeedScale, 0.0), "clickShardSpeedScale clamps to min 0")
-    expect(approx(decoded.clickShardSpreadScale, 4.0), "clickShardSpreadScale clamps to max 4")
-    let roundtrip = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decoded))
-    expect(approx(roundtrip.clickShardSpeedScale, 0.0) && approx(roundtrip.clickShardSpreadScale, 4.0), "speed and spread round-trip")
+    expect(approx(decoded.clickShardSpreadScale, 0.0), "clickShardSpreadScale clamps to min 0")
+
+    let clampedMaxJSON = Data(#"{"clickShardSpreadScale":9.0}"#.utf8)
+    let decodedMax = try! JSONDecoder().decode(FXSettings.self, from: clampedMaxJSON)
+    expect(approx(decodedMax.clickShardSpreadScale, 4.0), "clickShardSpreadScale clamps to max 4")
+
+    let roundtrip = try! JSONDecoder().decode(FXSettings.self, from: try! JSONEncoder().encode(decodedMax))
+    expect(approx(roundtrip.clickShardSpreadScale, 4.0), "spread round-trip")
+
+    let legacyJSON = Data(#"{"clickShardSpeedScale":2.5,"clickShardSpreadScale":2.0}"#.utf8)
+    let legacyDecoded = try! JSONDecoder().decode(FXSettings.self, from: legacyJSON)
+    expect(approx(legacyDecoded.clickShardSpreadScale, 2.0), "legacy JSON containing clickShardSpeedScale decodes cleanly")
 
     let origin = SIMD2<Float>(500, 500)
     let defaultRadius = BAEffect.shards.clickRadius
+    let referenceLifetimeSec = Float(FXSettings.defaultClickShardLifetimeMs / 1000)
 
     // spread = 0 keeps click shards at default spawn radius and prevents outward travel.
     let psZeroSpread = ParticleSystem()
     psZeroSpread.setViewportHeight(1080)
     psZeroSpread.shardScale = 1.0
     psZeroSpread.clickShardSpreadScale = 0
-    psZeroSpread.clickShardSpeedScale = 2
     psZeroSpread.addClick(at: origin)
     psZeroSpread.update(now: 100.0)
     expect(
@@ -1760,32 +1767,11 @@ func testClickShardSpeedAndSpread() {
         "spread=0 keeps click shards at initial radius without outward travel"
     )
 
-    // speed = 0, spread = 2 still spawns at default clickRadius (not 2x) and does not travel further.
-    let psZeroSpeed = ParticleSystem()
-    psZeroSpeed.setViewportHeight(1080)
-    psZeroSpeed.shardScale = 1.0
-    psZeroSpeed.clickShardSpreadScale = 2.0
-    psZeroSpeed.clickShardSpeedScale = 0
-    psZeroSpeed.addClick(at: origin)
-    psZeroSpeed.update(now: 100.0)
-    expect(
-        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
-        "speed=0, spread=2 still spawns at default clickRadius"
-    )
-    for step in 1...10 {
-        psZeroSpeed.update(now: 100.0 + Double(step) * 0.016)
-    }
-    expect(
-        psZeroSpeed.shards.allSatisfy { approx(simd_distance($0.position, origin), defaultRadius, 0.05) },
-        "speed=0 keeps click shards stationary at default radius"
-    )
-
     // spread = 3 spawns at default radius and reaches a further endpoint than spread = 1.
     let psWideSpread = ParticleSystem()
     psWideSpread.setViewportHeight(1080)
     psWideSpread.shardScale = 1.0
     psWideSpread.clickShardSpreadScale = 3.0
-    psWideSpread.clickShardSpeedScale = 1.0
     psWideSpread.addClick(at: origin)
     psWideSpread.update(now: 100.0)
     expect(
@@ -1795,43 +1781,67 @@ func testClickShardSpeedAndSpread() {
     for step in 1...20 {
         psWideSpread.update(now: 100.0 + Double(step) * 0.016)
     }
-    let minExpectedWideDistance = defaultRadius + BAEffect.shards.clickSpeedMin * 3.0 * Float(20 * 0.016) - 1.0
+    let minExpectedWideDistance = defaultRadius + BAEffect.shards.clickSpeedMin * 3.0 * Float(20 * 0.016) * 0.85
     expect(
         psWideSpread.shards.allSatisfy { simd_distance($0.position, origin) >= minExpectedWideDistance },
         "spread=3 scales outward endpoint distance"
     )
 
-    // speed = 3, spread = 1 accelerates initially then clamps at maxTravel.
-    let psFast = ParticleSystem()
-    psFast.setViewportHeight(1080)
-    psFast.shardScale = 1.0
-    psFast.clickShardSpreadScale = 1.0
-    psFast.clickShardSpeedScale = 3.0
-    psFast.addClick(at: origin)
-    psFast.update(now: 200.0)
-    let maxPossibleDistance = BAEffect.shards.clickRadius + BAEffect.shards.clickSpeedMax * Float(710.0 / 1000.0)
-    for step in 1...30 {
-        psFast.update(now: 200.0 + Double(step) * 0.016)
-    }
-    expect(!psFast.shards.isEmpty, "fast click shards still alive at 480ms")
+    // Orthogonal clickShardLifetimeMs & clickShardSpreadScale:
+    // Short lifetime (200ms) moves faster to cover the same spread=1 travel distance,
+    // expires around ~200ms, while long lifetime (1300ms) moves slower and travels the same total distance.
+    let psShortLife = ParticleSystem()
+    psShortLife.setViewportHeight(1080)
+    psShortLife.shardScale = 1.0
+    psShortLife.clickShardSpreadScale = 1.0
+    psShortLife.clickShardLifetimeMs = 200
+    psShortLife.addClick(at: origin)
+    psShortLife.update(now: 200.0)
+
+    let psLongLife = ParticleSystem()
+    psLongLife.setViewportHeight(1080)
+    psLongLife.shardScale = 1.0
+    psLongLife.clickShardSpreadScale = 1.0
+    psLongLife.clickShardLifetimeMs = 1300
+    psLongLife.addClick(at: origin)
+    psLongLife.update(now: 200.0)
+
+    let shortAvgSpeed = psShortLife.shards.map { simd_length($0.velocity) }.reduce(0, +) / Float(psShortLife.shards.count)
+    let longAvgSpeed = psLongLife.shards.map { simd_length($0.velocity) }.reduce(0, +) / Float(psLongLife.shards.count)
+    expect(shortAvgSpeed > longAvgSpeed * 4.0, "shorter clickShardLifetimeMs increases outward speed for the same spread")
+
+    let minTravel = BAEffect.shards.clickSpeedMin * referenceLifetimeSec - 0.1
+    let maxTravel = BAEffect.shards.clickSpeedMax * referenceLifetimeSec + 0.1
     expect(
-        psFast.shards.allSatisfy { ($0.remainingTravel ?? -1) == 0 },
-        "speed=3 reaches travel cap before lifetime ends"
+        psShortLife.shards.allSatisfy {
+            let total = simd_length($0.velocity) * Float($0.lifetimeMs / 1000)
+            return total >= minTravel && total <= maxTravel
+        },
+        "200ms click shards travel the default spread distance over their lifetime"
     )
     expect(
-        psFast.shards.allSatisfy { simd_distance($0.position, origin) <= maxPossibleDistance + 0.1 },
-        "speed=3 does not overshoot spread amplitude"
+        psLongLife.shards.allSatisfy {
+            let total = simd_length($0.velocity) * Float($0.lifetimeMs / 1000)
+            return total >= minTravel && total <= maxTravel
+        },
+        "1300ms click shards travel the same default spread distance over their lifetime"
     )
 
-    // Trail shards are unaffected by click speed/spread controls.
+    for step in 1...16 {
+        let t = 200.0 + Double(step) * 0.016
+        psShortLife.update(now: t)
+        psLongLife.update(now: t)
+    }
+    expect(psShortLife.shards.isEmpty, "200ms click shards expire by 256ms")
+    expect(!psLongLife.shards.isEmpty, "1300ms click shards remain alive at 256ms")
+
+    // Trail shards are unaffected by click spread controls.
     let psTrail = ParticleSystem()
     psTrail.setViewportHeight(1080)
     psTrail.clickShardSpreadScale = 0
-    psTrail.clickShardSpeedScale = 0
     psTrail.addPointerSample(at: SIMD2(0, 0), emitTrail: true, emitShards: true)
     psTrail.addPointerSample(at: SIMD2(300, 0), emitTrail: true, emitShards: true)
-    expect(!psTrail.shards.isEmpty, "trail shards spawn even when click spread/speed = 0")
-    expect(psTrail.shards.allSatisfy { $0.remainingTravel == nil }, "trail shards do not set remainingTravel")
+    expect(!psTrail.shards.isEmpty, "trail shards spawn even when click spread = 0")
 }
 
 testBAEval()
@@ -1857,7 +1867,7 @@ testScreenGeometryRouting()
 testScreenshotUIMonitor()
 testSingleInstanceLock()
 testClickButtonColorAndHoldFeatures()
-testClickShardSpeedAndSpread()
+testClickShardSpreadAndLifetime()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

@@ -90,9 +90,6 @@ struct FXSettings: Codable {
     static let defaultShardsOnlyWhenHolding: Bool = false
     static let defaultRightClickColor = ClickButtonColorConfig()
     static let defaultMiddleClickColor = ClickButtonColorConfig()
-    static let defaultClickShardSpeedScale: Float = 1.0
-    static let clickShardSpeedScaleMin: Float = 0.0
-    static let clickShardSpeedScaleMax: Float = 4.0
     static let defaultClickShardSpreadScale: Float = 1.0
     static let clickShardSpreadScaleMin: Float = 0.0
     static let clickShardSpreadScaleMax: Float = 4.0
@@ -192,7 +189,6 @@ struct FXSettings: Codable {
     var shardsOnlyWhenHolding: Bool
     var rightClickColor: ClickButtonColorConfig
     var middleClickColor: ClickButtonColorConfig
-    var clickShardSpeedScale: Float
     var clickShardSpreadScale: Float
 
     init() {
@@ -269,7 +265,6 @@ struct FXSettings: Codable {
         shardsOnlyWhenHolding = Self.defaultShardsOnlyWhenHolding
         rightClickColor = Self.defaultRightClickColor
         middleClickColor = Self.defaultMiddleClickColor
-        clickShardSpeedScale = Self.defaultClickShardSpeedScale
         clickShardSpreadScale = Self.defaultClickShardSpreadScale
     }
 
@@ -355,8 +350,6 @@ struct FXSettings: Codable {
         shardsOnlyWhenHolding = try c.decodeIfPresent(Bool.self, forKey: .shardsOnlyWhenHolding) ?? Self.defaultShardsOnlyWhenHolding
         rightClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .rightClickColor) ?? Self.defaultRightClickColor
         middleClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .middleClickColor) ?? Self.defaultMiddleClickColor
-        let rawSpeedScale = try c.decodeIfPresent(Float.self, forKey: .clickShardSpeedScale) ?? Self.defaultClickShardSpeedScale
-        clickShardSpeedScale = min(max(rawSpeedScale, Self.clickShardSpeedScaleMin), Self.clickShardSpeedScaleMax)
         let rawSpreadScale = try c.decodeIfPresent(Float.self, forKey: .clickShardSpreadScale) ?? Self.defaultClickShardSpreadScale
         clickShardSpreadScale = min(max(rawSpreadScale, Self.clickShardSpreadScaleMin), Self.clickShardSpreadScaleMax)
     }
@@ -386,7 +379,7 @@ struct FXSettings: Codable {
         case particleHueSaturation, particleHueValue
         case holdParticlesEnabled, holdParticlesRate, shardsOnlyWhenHolding
         case rightClickColor, middleClickColor
-        case clickShardSpeedScale, clickShardSpreadScale
+        case clickShardSpreadScale
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))

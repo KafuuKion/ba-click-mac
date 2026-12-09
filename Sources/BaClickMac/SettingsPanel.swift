@@ -196,12 +196,6 @@ struct SettingsPanelView: View {
                     decimals: 0
                 )
                 slider(
-                    L10n.t("clickShardSpeedScale"),
-                    value: store.binding(\.clickShardSpeedScale),
-                    range: FXSettings.clickShardSpeedScaleMin...FXSettings.clickShardSpeedScaleMax
-                )
-                .help(L10n.t("clickShardSpeedScaleHelp"))
-                slider(
                     L10n.t("clickShardSpreadScale"),
                     value: store.binding(\.clickShardSpreadScale),
                     range: FXSettings.clickShardSpreadScaleMin...FXSettings.clickShardSpreadScaleMax

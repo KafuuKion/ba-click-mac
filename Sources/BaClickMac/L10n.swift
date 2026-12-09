@@ -233,11 +233,6 @@ enum L10n {
             "同时缩放尾迹与点击外发光的整体叠加强度（0 为关闭全部外发光）",
             "Scales the combined outer glow intensity for both trail and clicks (0 turns off all glow)"
         ),
-        "clickShardSpeedScale": ("点击扩散速率", "Click Spread Speed"),
-        "clickShardSpeedScaleHelp": (
-            "控制点击时粒子向外飞散的速度倍率（1.00 为原版）",
-            "Multiplier for how fast click particles scatter outward (1.00 is original)"
-        ),
         "clickShardSpreadScale": ("点击扩散幅度", "Click Spread Range"),
         "clickShardSpreadScaleHelp": (
             "控制点击时粒子从初始位置向外扩散的终点距离倍率（1.00 为原版）",
@@ -386,8 +381,6 @@ enum L10n {
         "bloomDiffusionHelp": "外発光の光輪が周囲へ広がる範囲を調整します",
         "bloomStrength": "全体外発光倍率",
         "bloomStrengthHelp": "トレイルとクリック双方の外発光をまとめて調整します（0で全体オフ）",
-        "clickShardSpeedScale": "クリック拡散速度",
-        "clickShardSpeedScaleHelp": "クリック時にパーティクルが外へ広がる速度倍率（1.00が既定）",
         "clickShardSpreadScale": "クリック拡散範囲",
         "clickShardSpreadScaleHelp": "クリック粒子の初期位置を変えず、外へ広がる到達距離の倍率を調整します（1.00が既定）",
         "trailBrightness": "トレイルハイライト強度",

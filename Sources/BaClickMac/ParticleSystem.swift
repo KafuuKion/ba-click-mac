@@ -36,9 +36,6 @@ struct ShardParticle {
     /// Optional 0...255 RGB tint. nil uses the original BA color keyframes.
     var tint: SIMD3<Float>?
     var button: ClickButton = .left
-    /// Remaining outward travel in px for click shards so speed scaling never
-    /// overshoots the configured spread amplitude; nil for trail/hold shards.
-    var remainingTravel: Float? = nil
 }
 
 struct TrailPoint {
@@ -102,7 +99,6 @@ final class ParticleSystem {
     var diskLifetimeMs: Double = Double(BAEffect.disk.lifetimeMs)
     var ringLifetimeMs: Double = Double(BAEffect.rings.lifetimeMs)
     var clickShardLifetimeMs: Double = 650
-    var clickShardSpeedScale: Float = FXSettings.defaultClickShardSpeedScale
     var clickShardSpreadScale: Float = FXSettings.defaultClickShardSpreadScale
     var holdParticlesEnabled: Bool = FXSettings.defaultHoldParticlesEnabled
     var holdParticlesRate: Float = FXSettings.defaultHoldParticlesRate
@@ -473,16 +469,17 @@ final class ParticleSystem {
         let sizeRange = BAEffect.shards.sizeMin...BAEffect.shards.sizeMax
         let lifetimeRange = clickShardLifetimeRange()
         let spread = max(clickShardSpreadScale, 0)
-        let speedFactor = max(clickShardSpeedScale, 0)
+        let referenceLifetimeSec = Float(FXSettings.defaultClickShardLifetimeMs / 1000)
 
         for _ in 0..<BAEffect.shards.clickCount {
             let angle = Float.random(in: 0..<(2 * .pi))
             let dir = SIMD2<Float>(cos(angle), sin(angle))
             let baseSpeed = Float.random(in: speedRange) * scale * shardScale
             let lifetimeMs = Double(Float.random(in: lifetimeRange))
+            let lifetimeSec = max(Float(lifetimeMs / 1000), 0.001)
             let radius = BAEffect.shards.clickRadius * scale * shardScale
-            let velocity = dir * (baseSpeed * spread * speedFactor)
-            let maxTravel = baseSpeed * Float(lifetimeMs / 1000) * spread
+            let travelDistance = baseSpeed * referenceLifetimeSec * spread
+            let velocity = dir * (travelDistance / lifetimeSec)
             shards.append(
                 ShardParticle(
                     position: position + dir * radius,
@@ -493,8 +490,7 @@ final class ParticleSystem {
                     textureFrame: Int.random(in: 0...1),
                     themeId: ThemeSampler.pickId(assets: themeAssets, roll: themePickRoll()),
                     tint: nextShardTint(for: button),
-                    button: button,
-                    remainingTravel: maxTravel
+                    button: button
                 )
             )
         }
@@ -635,20 +631,7 @@ final class ParticleSystem {
         let seconds = Float(deltaMs / 1000)
         for index in shards.indices {
             shards[index].ageMs += deltaMs
-            if let remaining = shards[index].remainingTravel {
-                guard remaining > 0 else { continue }
-                let stepVec = shards[index].velocity * seconds
-                let stepLen = simd_length(stepVec)
-                if stepLen > remaining, stepLen > 0 {
-                    shards[index].position += stepVec * (remaining / stepLen)
-                    shards[index].remainingTravel = 0
-                } else {
-                    shards[index].position += stepVec
-                    shards[index].remainingTravel = remaining - stepLen
-                }
-            } else {
-                shards[index].position += shards[index].velocity * seconds
-            }
+            shards[index].position += shards[index].velocity * seconds
         }
     }
 }
