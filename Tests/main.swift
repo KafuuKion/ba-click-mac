@@ -491,10 +491,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "2.2.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 2, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.1.0") == 1, "2.2.0 is after 2.1.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.2.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "2.2.1", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 2, 1], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.2.0") == 1, "2.2.1 is after 2.2.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.2.1 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -2090,6 +2090,30 @@ func testColorPresets() {
     expect(store.model.colorPresets.count == 2, "removeColorPreset removes target preset")
 }
 
+func testLogicalPointScaling() {
+    func spawnMetrics(viewportHeight: CGFloat) -> (shardDist: Float, shardSize: Float, ringRadius: Float) {
+        let ps = ParticleSystem()
+        ps.setViewportHeight(viewportHeight)
+        ps.addClick(at: SIMD2(0, 0))
+        ps.update(now: 1.0)
+        ps.update(now: 1.016)
+        let shardDist = ps.shards.map { simd_length($0.position) }.max() ?? 0
+        let shardSize = ps.shards.first?.size ?? 0
+        let ringRadius = ps.bursts.first?.rings.first?.radius ?? 0
+        return (shardDist, shardSize, ringRadius)
+    }
+
+    let m1080 = spawnMetrics(viewportHeight: 1080)
+    let m2160 = spawnMetrics(viewportHeight: 2160)
+    // Both 1080pt and 2160pt logical displays use 1:1 logical point sizing, so
+    // physical rendered size follows macOS Display Settings logical scale.
+    expect(approx(m2160.shardSize, m1080.shardSize, 30), "shard size stays in logical points across display resolutions")
+    expect(approx(m2160.shardDist, m1080.shardDist, 30), "shard spread stays in logical points across display resolutions")
+    expect(approx(m2160.ringRadius, m1080.ringRadius, 30), "ring radius stays in logical points across display resolutions")
+    // Verify the ratio is ~1x logical (NOT 2x = locked to physical height).
+    expect(m2160.ringRadius <= BAEffect.rings.radiusMax + 1 && m2160.ringRadius >= BAEffect.rings.radiusMin - 1, "2160pt ring radius stays uninflated in logical points")
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -2118,6 +2142,7 @@ testPerformanceRefactorPipelinesAndMonitors()
 testSlowTrailGeneration()
 testGlobalColorOffset()
 testColorPresets()
+testLogicalPointScaling()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

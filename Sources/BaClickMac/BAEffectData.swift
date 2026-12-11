@@ -94,9 +94,13 @@ enum BAEval {
 }
 
 enum BAEffect {
-    /// Reference design height (px) that all world-scale values are derived
-    /// from; runtime viewport heights are normalized against it.
+    /// Reference logical viewport size (1920x1080 points). macOS Display Settings
+    /// already express window/screen bounds in logical points, so keeping a
+    /// constant logical-point scale (1.0) ensures physical rendered size scales
+    /// with the display's logical scaling rather than staying locked to physical height.
+    static let referenceWidth: Float = 1920
     static let referenceHeight: Float = 1080
+    static let logicalPointScale: Float = 1.0
     static let worldToReferencePixels: Float = 540
     static let shardLocalScale: Float = 0.3078824
     static let shardUnit = worldToReferencePixels * shardLocalScale

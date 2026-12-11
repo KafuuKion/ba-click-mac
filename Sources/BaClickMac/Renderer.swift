@@ -1625,7 +1625,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func updateProjection(view: MTKView) {
         let bounds = view.bounds
         viewportSize = SIMD2(Float(max(bounds.width, 1)), Float(max(bounds.height, 1)))
-        scale = Float(max(bounds.height, 1)) / BAEffect.referenceHeight
+        // macOS Display Settings express bounds in logical points, so keeping
+        // scale = 1.0pt makes effects change physical size proportionally with
+        // the user's logical display resolution (e.g. 3840x2160 vs 1920x1080 HiDPI).
+        scale = BAEffect.logicalPointScale
         particleSystem.setViewportHeight(bounds.height)
 
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -1636,14 +1639,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         let bloomWidth = max(1, Int(bounds.width * bloomResolutionScale))
         let bloomHeight = max(1, Int(bounds.height * bloomResolutionScale))
 
-        // Original MXFinalBloom: iterations and sampleScale come from the
-        // diffusion parameter and the starting texture size.
-        let maxSize = Double(max(bloomWidth, bloomHeight))
-        let logSize = log2(max(maxSize, 1.0))
+        // Original MXFinalBloom: compute iterations and sampleScale against the
+        // reference logical width so bloom halo radius also stays constant in
+        // logical points across 1080p/1440p/2160p logical display modes.
+        let referenceMaxSize = Double(BAEffect.referenceWidth) * Double(bloomResolutionScale)
+        let logSize = log2(max(referenceMaxSize, 1.0))
         let logIterations = logSize + Double(settings.bloomDiffusion) - 10.0
         let iterationFloor = floor(logIterations)
+        let maxDisplayLevels = max(1, Int(floor(log2(Double(max(bloomWidth, bloomHeight))))))
         var iterations = Int(iterationFloor)
-        iterations = max(1, min(iterations, 16))
+        iterations = max(1, min(iterations, min(16, maxDisplayLevels)))
         if settings.bloomLevels > 0 {
             iterations = min(iterations, settings.bloomLevels)
         }

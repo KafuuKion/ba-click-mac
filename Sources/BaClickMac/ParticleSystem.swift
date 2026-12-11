@@ -118,7 +118,10 @@ final class ParticleSystem {
     static let baseHoldSpawnsPerSecond: Double = 12.0
 
     func setViewportHeight(_ height: CGFloat) {
-        scale = Float(max(height, 1)) / BAEffect.referenceHeight
+        // Window bounds on macOS are already in logical points (scaled by Display
+        // Settings, e.g. 1920x1080 vs 3840x2160 HiDPI), so keep a 1:1 point scale.
+        _ = height
+        scale = BAEffect.logicalPointScale
     }
 
     func addClick(at position: SIMD2<Float>, button: ClickButton = .left) {
