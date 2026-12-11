@@ -255,6 +255,12 @@ enum L10n {
             "Shifts hue, saturation, and brightness across all effects without modifying your configured base colors"
         ),
         "resetOffset": ("重置", "Reset"),
+        "sectionColorPresets": ("颜色预设", "Color Presets"),
+        "saveColorPreset": ("保存当前颜色", "Save Current"),
+        "colorPresetsEmpty": ("尚未保存颜色预设", "No color presets saved"),
+        "applyColorPreset": ("应用", "Apply"),
+        "updateColorPreset": ("更新", "Update"),
+        "colorPresetNamePrompt": ("预设名称", "Preset Name"),
     ]
 
     /// Japanese strings; a key missing here falls back to English. Kept
@@ -397,6 +403,12 @@ enum L10n {
         "sectionGlobalColorOffset": "グローバル色オフセット",
         "globalColorOffsetHelp": "元の色設定を変えずに、全エフェクトへ色相・彩度・明度のオフセットを重ねます",
         "resetOffset": "リセット",
+        "sectionColorPresets": "カラープリセット",
+        "saveColorPreset": "現在の色を保存",
+        "colorPresetsEmpty": "カラープリセットはありません",
+        "applyColorPreset": "適用",
+        "updateColorPreset": "更新",
+        "colorPresetNamePrompt": "プリセット名",
     ]
 
     /// Localized string for `key` in the resolved language.

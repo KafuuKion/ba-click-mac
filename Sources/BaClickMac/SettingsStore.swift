@@ -92,16 +92,18 @@ final class SettingsStore: ObservableObject {
     }
 
     /// Restore every persisted SETTING to its default. Launch-at-login is
-    /// system state, the click counter is statistics, and imported SVG themes
-    /// are a user library — none of those are touched.
+    /// system state, the click counter is statistics, and imported SVG themes /
+    /// color presets are user libraries — none of those are touched.
     func resetToDefaults() {
         let preservedCount = model.clickCount
         let preservedThemes = model.themeAssets
         let preservedDisabledApps = model.disabledApps
+        let preservedColorPresets = model.colorPresets
         model = FXSettings()
         model.clickCount = preservedCount
         model.themeAssets = preservedThemes
         model.disabledApps = preservedDisabledApps
+        model.colorPresets = preservedColorPresets
         changed()
     }
 
@@ -110,6 +112,55 @@ final class SettingsStore: ObservableObject {
         model.globalSaturationOffset = FXSettings.defaultGlobalSaturationOffset
         model.globalValueOffset = FXSettings.defaultGlobalValueOffset
         changed()
+    }
+
+    func nextColorPresetName() -> String {
+        let existing = Set(model.colorPresets.map(\.name))
+        var n = 1
+        while existing.contains("\(n)") {
+            n += 1
+        }
+        return "\(n)"
+    }
+
+    @discardableResult
+    func saveCurrentColorPreset(name: String? = nil) -> ColorPreset {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedName = trimmed.isEmpty ? nextColorPresetName() : trimmed
+        let preset = ColorPreset(
+            name: resolvedName,
+            colors: ColorConfiguration.capture(from: model)
+        )
+        model.colorPresets.append(preset)
+        changed()
+        return preset
+    }
+
+    func applyColorPreset(id: String) {
+        guard let preset = model.colorPresets.first(where: { $0.id == id }) else { return }
+        preset.colors.apply(to: &model)
+        changed()
+    }
+
+    func updateColorPreset(id: String) {
+        guard let index = model.colorPresets.firstIndex(where: { $0.id == id }) else { return }
+        model.colorPresets[index].colors = ColorConfiguration.capture(from: model)
+        changed()
+    }
+
+    func renameColorPreset(id: String, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = model.colorPresets.firstIndex(where: { $0.id == id }),
+              model.colorPresets[index].name != trimmed else { return }
+        model.colorPresets[index].name = trimmed
+        changed()
+    }
+
+    func removeColorPreset(id: String) {
+        let before = model.colorPresets.count
+        model.colorPresets.removeAll { $0.id == id }
+        if model.colorPresets.count != before { changed() }
     }
 
     func addThemeAssets(from urls: [URL]) {

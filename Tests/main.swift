@@ -491,10 +491,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "2.1.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 1, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.0.1") == 1, "2.1.0 is after 2.0.1")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.1.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "2.2.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 2, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.1.0") == 1, "2.2.0 is after 2.1.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.2.0 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -1977,6 +1977,119 @@ func testGlobalColorOffset() {
     expect(store.model.globalHueOffset == 0 && store.model.globalSaturationOffset == 0 && store.model.globalValueOffset == 0, "resetGlobalColorOffset zeroes all three channels")
 }
 
+func testColorPresets() {
+    let store = SettingsStore()
+    store.model.colorPresets = []
+
+    // Mutate every color group including global offset and button overrides.
+    store.model.trailColorMode = TrailColorMode.solid.rawValue
+    store.model.trailColor = "#FF1122"
+    store.model.trailColorEnd = "#1122FF"
+    store.model.trailPalette = [WeightedColor(hex: "#AA0000", probability: 50)]
+    store.model.trailHueSaturation = 0.42
+    store.model.trailHueValue = 0.88
+    store.model.trailHueStride = 14
+    store.model.glowColorMode = TrailColorMode.gradient.rawValue
+    store.model.glowColor = "#22CCAA"
+    store.model.glowColorEnd = "#001155"
+    store.model.glowPalette = [WeightedColor(hex: "#00AA00", probability: 80)]
+    store.model.glowHueSaturation = 0.31
+    store.model.glowHueValue = 0.77
+    store.model.glowHueStride = 12
+    store.model.diskColorMode = TrailColorMode.solid.rawValue
+    store.model.diskColor = "#ABCDEF"
+    store.model.diskColorEnd = "#123456"
+    store.model.diskPalette = [WeightedColor(hex: "#334455", probability: 40)]
+    store.model.diskHueSaturation = 0.5
+    store.model.diskHueValue = 0.9
+    store.model.ringColorMode = TrailColorMode.gradient.rawValue
+    store.model.ringColor = "#FEDCBA"
+    store.model.ringColorEnd = "#654321"
+    store.model.ringPalette = [WeightedColor(hex: "#778899", probability: 60)]
+    store.model.ringHueSaturation = 0.25
+    store.model.ringHueValue = 0.95
+    store.model.particleColorMode = ParticleColorMode.single.rawValue
+    store.model.particleColor = "#44BBFF"
+    store.model.particleColorEnd = "#112233"
+    store.model.particlePalette = [WeightedColor(hex: "#998877", probability: 90)]
+    store.model.particleHueSaturation = 0.35
+    store.model.particleHueValue = 0.85
+    store.model.rightClickColor = ClickButtonColorConfig(
+        action: ClickButtonAction.customColor.rawValue,
+        colorMode: ClickOverrideColorMode.offset.rawValue,
+        hueOffset: 60,
+        saturationOffset: 0.2,
+        valueOffset: -0.1,
+        offsetApplyToParticles: true,
+        offsetApplyToTrail: true
+    )
+    store.model.middleClickColor = ClickButtonColorConfig(
+        action: ClickButtonAction.customColor.rawValue,
+        colorMode: ClickOverrideColorMode.solid.rawValue,
+        color: "#FFAA00"
+    )
+    store.model.globalHueOffset = -75
+    store.model.globalSaturationOffset = 0.15
+    store.model.globalValueOffset = -0.2
+
+    let preset1 = store.saveCurrentColorPreset()
+    expect(preset1.name == "1", "first default color preset name is 1")
+    let preset2 = store.saveCurrentColorPreset()
+    expect(preset2.name == "2", "second default color preset name is 2")
+
+    // Rename, including blank rejection and next-number calculation.
+    store.renameColorPreset(id: preset1.id, to: "Sakura")
+    expect(store.model.colorPresets[0].name == "Sakura", "preset renamed to Sakura")
+    store.renameColorPreset(id: preset1.id, to: "   ")
+    expect(store.model.colorPresets[0].name == "Sakura", "blank rename is ignored")
+    let preset3 = store.saveCurrentColorPreset()
+    expect(preset3.name == "1", "next preset reuses lowest unused positive integer name")
+
+    // Mutate BOTH color settings AND non-color settings before applying preset1.
+    store.model.trailColor = "#000000"
+    store.model.globalHueOffset = 120
+    store.model.diskScale = 1.45
+    store.model.trailScale = 3.6
+    store.model.refreshRate = 120
+    store.model.clickBloomStrength = 0.42
+    store.model.trailAlwaysVisible = false
+    store.model.holdParticlesEnabled = true
+    store.model.shardFlickerEnabled = false
+    store.model.diskLifetimeMs = 450
+
+    store.applyColorPreset(id: preset1.id)
+    expect(store.model.trailColor == "#FF1122", "applying preset restores trailColor")
+    expect(approx(store.model.globalHueOffset, -75), "applying preset restores globalHueOffset")
+    expect(store.model.rightClickColor.offsetApplyToTrail == true, "applying preset restores rightClickColor")
+    expect(store.model.middleClickColor.color == "#FFAA00", "applying preset restores middleClickColor")
+    expect(approx(store.model.diskScale, 1.45), "applying preset does not alter diskScale")
+    expect(approx(store.model.trailScale, 3.6), "applying preset does not alter trailScale")
+    expect(store.model.refreshRate == 120, "applying preset does not alter refreshRate")
+    expect(approx(store.model.clickBloomStrength, 0.42), "applying preset does not alter clickBloomStrength")
+    expect(store.model.trailAlwaysVisible == false, "applying preset does not alter trailAlwaysVisible")
+    expect(store.model.holdParticlesEnabled == true, "applying preset does not alter holdParticlesEnabled")
+    expect(store.model.shardFlickerEnabled == false, "applying preset does not alter shardFlickerEnabled")
+    expect(approx(store.model.diskLifetimeMs, 450), "applying preset does not alter diskLifetimeMs")
+
+    // Updating preset overwrites its stored colors with current active colors.
+    store.model.globalHueOffset = 90
+    store.updateColorPreset(id: preset2.id)
+    expect(approx(store.model.colorPresets[1].colors.globalHueOffset, 90), "updateColorPreset saves current colors")
+
+    // JSON round-trip and resetToDefaults preservation.
+    let encoded = try? JSONEncoder().encode(store.model)
+    let decoded = encoded.flatMap { try? JSONDecoder().decode(FXSettings.self, from: $0) }
+    expect(decoded?.colorPresets.count == 3, "colorPresets survive JSON round-trip")
+    expect(decoded?.colorPresets.first?.name == "Sakura", "preset name survives JSON round-trip")
+
+    store.resetToDefaults()
+    expect(store.model.colorPresets.count == 3, "resetToDefaults preserves saved color presets")
+    expect(store.model.globalHueOffset == 0 && store.model.trailColor == FXSettings.defaultTrailColor, "resetToDefaults resets active colors")
+
+    store.removeColorPreset(id: preset2.id)
+    expect(store.model.colorPresets.count == 2, "removeColorPreset removes target preset")
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -2004,6 +2117,7 @@ testClickShardSpreadAndLifetime()
 testPerformanceRefactorPipelinesAndMonitors()
 testSlowTrailGeneration()
 testGlobalColorOffset()
+testColorPresets()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

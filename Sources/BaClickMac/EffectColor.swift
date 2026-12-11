@@ -249,6 +249,226 @@ struct ClickButtonColorConfig: Codable, Equatable {
     }
 }
 
+/// Complete snapshot of all color-related settings (including per-part colors,
+/// right/middle overrides, and global HSV offset). Applying it never touches
+/// non-color parameters such as sizes, lifetimes, toggles, or refresh rate.
+struct ColorConfiguration: Codable, Equatable {
+    var trailColorMode: String = FXSettings.defaultTrailColorMode
+    var trailColor: String = FXSettings.defaultTrailColor
+    var trailColorEnd: String = FXSettings.defaultTrailColorEnd
+    var trailPalette: [WeightedColor] = FXSettings.defaultTrailPalette
+    var trailHueSaturation: Float = FXSettings.defaultHueSaturation
+    var trailHueValue: Float = FXSettings.defaultHueValue
+    var trailHueStride: Float = FXSettings.defaultHueStride
+
+    var glowColorMode: String = FXSettings.defaultGlowColorMode
+    var glowColor: String = FXSettings.defaultGlowColor
+    var glowColorEnd: String = FXSettings.defaultGlowColorEnd
+    var glowPalette: [WeightedColor] = FXSettings.defaultGlowPalette
+    var glowHueSaturation: Float = FXSettings.defaultHueSaturation
+    var glowHueValue: Float = FXSettings.defaultHueValue
+    var glowHueStride: Float = FXSettings.defaultHueStride
+
+    var diskColorMode: String = FXSettings.defaultDiskColorMode
+    var diskColor: String = FXSettings.defaultDiskColor
+    var diskColorEnd: String = FXSettings.defaultDiskColorEnd
+    var diskPalette: [WeightedColor] = FXSettings.defaultDiskPalette
+    var diskHueSaturation: Float = FXSettings.defaultHueSaturation
+    var diskHueValue: Float = FXSettings.defaultHueValue
+
+    var ringColorMode: String = FXSettings.defaultRingColorMode
+    var ringColor: String = FXSettings.defaultRingColor
+    var ringColorEnd: String = FXSettings.defaultRingColorEnd
+    var ringPalette: [WeightedColor] = FXSettings.defaultRingPalette
+    var ringHueSaturation: Float = FXSettings.defaultHueSaturation
+    var ringHueValue: Float = FXSettings.defaultHueValue
+
+    var particleColorMode: String = FXSettings.defaultParticleColorMode
+    var particleColor: String = FXSettings.defaultParticleColor
+    var particleColorEnd: String = FXSettings.defaultParticleColorEnd
+    var particlePalette: [WeightedColor] = FXSettings.defaultParticlePalette
+    var particleHueSaturation: Float = FXSettings.defaultHueSaturation
+    var particleHueValue: Float = FXSettings.defaultHueValue
+
+    var rightClickColor: ClickButtonColorConfig = FXSettings.defaultRightClickColor
+    var middleClickColor: ClickButtonColorConfig = FXSettings.defaultMiddleClickColor
+
+    var globalHueOffset: Float = FXSettings.defaultGlobalHueOffset
+    var globalSaturationOffset: Float = FXSettings.defaultGlobalSaturationOffset
+    var globalValueOffset: Float = FXSettings.defaultGlobalValueOffset
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        trailColorMode = try c.decodeIfPresent(String.self, forKey: .trailColorMode) ?? FXSettings.defaultTrailColorMode
+        trailColor = try c.decodeIfPresent(String.self, forKey: .trailColor) ?? FXSettings.defaultTrailColor
+        trailColorEnd = try c.decodeIfPresent(String.self, forKey: .trailColorEnd) ?? FXSettings.defaultTrailColorEnd
+        trailPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .trailPalette) ?? FXSettings.defaultTrailPalette
+        trailHueSaturation = try c.decodeIfPresent(Float.self, forKey: .trailHueSaturation) ?? FXSettings.defaultHueSaturation
+        trailHueValue = try c.decodeIfPresent(Float.self, forKey: .trailHueValue) ?? FXSettings.defaultHueValue
+        trailHueStride = try c.decodeIfPresent(Float.self, forKey: .trailHueStride) ?? FXSettings.defaultHueStride
+
+        glowColorMode = try c.decodeIfPresent(String.self, forKey: .glowColorMode) ?? FXSettings.defaultGlowColorMode
+        glowColor = try c.decodeIfPresent(String.self, forKey: .glowColor) ?? FXSettings.defaultGlowColor
+        glowColorEnd = try c.decodeIfPresent(String.self, forKey: .glowColorEnd) ?? FXSettings.defaultGlowColorEnd
+        glowPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .glowPalette) ?? FXSettings.defaultGlowPalette
+        glowHueSaturation = try c.decodeIfPresent(Float.self, forKey: .glowHueSaturation) ?? FXSettings.defaultHueSaturation
+        glowHueValue = try c.decodeIfPresent(Float.self, forKey: .glowHueValue) ?? FXSettings.defaultHueValue
+        glowHueStride = try c.decodeIfPresent(Float.self, forKey: .glowHueStride) ?? FXSettings.defaultHueStride
+
+        diskColorMode = try c.decodeIfPresent(String.self, forKey: .diskColorMode) ?? FXSettings.defaultDiskColorMode
+        diskColor = try c.decodeIfPresent(String.self, forKey: .diskColor) ?? FXSettings.defaultDiskColor
+        diskColorEnd = try c.decodeIfPresent(String.self, forKey: .diskColorEnd) ?? FXSettings.defaultDiskColorEnd
+        diskPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .diskPalette) ?? FXSettings.defaultDiskPalette
+        diskHueSaturation = try c.decodeIfPresent(Float.self, forKey: .diskHueSaturation) ?? FXSettings.defaultHueSaturation
+        diskHueValue = try c.decodeIfPresent(Float.self, forKey: .diskHueValue) ?? FXSettings.defaultHueValue
+
+        ringColorMode = try c.decodeIfPresent(String.self, forKey: .ringColorMode) ?? FXSettings.defaultRingColorMode
+        ringColor = try c.decodeIfPresent(String.self, forKey: .ringColor) ?? FXSettings.defaultRingColor
+        ringColorEnd = try c.decodeIfPresent(String.self, forKey: .ringColorEnd) ?? FXSettings.defaultRingColorEnd
+        ringPalette = try c.decodeIfPresent([WeightedColor].self, forKey: .ringPalette) ?? FXSettings.defaultRingPalette
+        ringHueSaturation = try c.decodeIfPresent(Float.self, forKey: .ringHueSaturation) ?? FXSettings.defaultHueSaturation
+        ringHueValue = try c.decodeIfPresent(Float.self, forKey: .ringHueValue) ?? FXSettings.defaultHueValue
+
+        particleColorMode = ParticleColorMode.normalize(
+            try c.decodeIfPresent(String.self, forKey: .particleColorMode) ?? FXSettings.defaultParticleColorMode
+        )
+        particleColor = try c.decodeIfPresent(String.self, forKey: .particleColor) ?? FXSettings.defaultParticleColor
+        particleColorEnd = try c.decodeIfPresent(String.self, forKey: .particleColorEnd) ?? FXSettings.defaultParticleColorEnd
+        particlePalette = try c.decodeIfPresent([WeightedColor].self, forKey: .particlePalette) ?? FXSettings.defaultParticlePalette
+        particleHueSaturation = try c.decodeIfPresent(Float.self, forKey: .particleHueSaturation) ?? FXSettings.defaultHueSaturation
+        particleHueValue = try c.decodeIfPresent(Float.self, forKey: .particleHueValue) ?? FXSettings.defaultHueValue
+
+        rightClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .rightClickColor) ?? FXSettings.defaultRightClickColor
+        middleClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .middleClickColor) ?? FXSettings.defaultMiddleClickColor
+
+        let rawHue = try c.decodeIfPresent(Float.self, forKey: .globalHueOffset) ?? FXSettings.defaultGlobalHueOffset
+        globalHueOffset = min(max(rawHue, FXSettings.globalHueOffsetMin), FXSettings.globalHueOffsetMax)
+        let rawSat = try c.decodeIfPresent(Float.self, forKey: .globalSaturationOffset) ?? FXSettings.defaultGlobalSaturationOffset
+        globalSaturationOffset = min(max(rawSat, FXSettings.globalColorComponentOffsetMin), FXSettings.globalColorComponentOffsetMax)
+        let rawVal = try c.decodeIfPresent(Float.self, forKey: .globalValueOffset) ?? FXSettings.defaultGlobalValueOffset
+        globalValueOffset = min(max(rawVal, FXSettings.globalColorComponentOffsetMin), FXSettings.globalColorComponentOffsetMax)
+    }
+
+    static func capture(from settings: FXSettings) -> ColorConfiguration {
+        var config = ColorConfiguration()
+        config.trailColorMode = settings.trailColorMode
+        config.trailColor = settings.trailColor
+        config.trailColorEnd = settings.trailColorEnd
+        config.trailPalette = settings.trailPalette
+        config.trailHueSaturation = settings.trailHueSaturation
+        config.trailHueValue = settings.trailHueValue
+        config.trailHueStride = settings.trailHueStride
+
+        config.glowColorMode = settings.glowColorMode
+        config.glowColor = settings.glowColor
+        config.glowColorEnd = settings.glowColorEnd
+        config.glowPalette = settings.glowPalette
+        config.glowHueSaturation = settings.glowHueSaturation
+        config.glowHueValue = settings.glowHueValue
+        config.glowHueStride = settings.glowHueStride
+
+        config.diskColorMode = settings.diskColorMode
+        config.diskColor = settings.diskColor
+        config.diskColorEnd = settings.diskColorEnd
+        config.diskPalette = settings.diskPalette
+        config.diskHueSaturation = settings.diskHueSaturation
+        config.diskHueValue = settings.diskHueValue
+
+        config.ringColorMode = settings.ringColorMode
+        config.ringColor = settings.ringColor
+        config.ringColorEnd = settings.ringColorEnd
+        config.ringPalette = settings.ringPalette
+        config.ringHueSaturation = settings.ringHueSaturation
+        config.ringHueValue = settings.ringHueValue
+
+        config.particleColorMode = settings.particleColorMode
+        config.particleColor = settings.particleColor
+        config.particleColorEnd = settings.particleColorEnd
+        config.particlePalette = settings.particlePalette
+        config.particleHueSaturation = settings.particleHueSaturation
+        config.particleHueValue = settings.particleHueValue
+
+        config.rightClickColor = settings.rightClickColor
+        config.middleClickColor = settings.middleClickColor
+
+        config.globalHueOffset = settings.globalHueOffset
+        config.globalSaturationOffset = settings.globalSaturationOffset
+        config.globalValueOffset = settings.globalValueOffset
+        return config
+    }
+
+    func apply(to settings: inout FXSettings) {
+        settings.trailColorMode = trailColorMode
+        settings.trailColor = trailColor
+        settings.trailColorEnd = trailColorEnd
+        settings.trailPalette = trailPalette
+        settings.trailHueSaturation = trailHueSaturation
+        settings.trailHueValue = trailHueValue
+        settings.trailHueStride = trailHueStride
+
+        settings.glowColorMode = glowColorMode
+        settings.glowColor = glowColor
+        settings.glowColorEnd = glowColorEnd
+        settings.glowPalette = glowPalette
+        settings.glowHueSaturation = glowHueSaturation
+        settings.glowHueValue = glowHueValue
+        settings.glowHueStride = glowHueStride
+
+        settings.diskColorMode = diskColorMode
+        settings.diskColor = diskColor
+        settings.diskColorEnd = diskColorEnd
+        settings.diskPalette = diskPalette
+        settings.diskHueSaturation = diskHueSaturation
+        settings.diskHueValue = diskHueValue
+
+        settings.ringColorMode = ringColorMode
+        settings.ringColor = ringColor
+        settings.ringColorEnd = ringColorEnd
+        settings.ringPalette = ringPalette
+        settings.ringHueSaturation = ringHueSaturation
+        settings.ringHueValue = ringHueValue
+
+        settings.particleColorMode = particleColorMode
+        settings.particleColor = particleColor
+        settings.particleColorEnd = particleColorEnd
+        settings.particlePalette = particlePalette
+        settings.particleHueSaturation = particleHueSaturation
+        settings.particleHueValue = particleHueValue
+
+        settings.rightClickColor = rightClickColor
+        settings.middleClickColor = middleClickColor
+
+        settings.globalHueOffset = globalHueOffset
+        settings.globalSaturationOffset = globalSaturationOffset
+        settings.globalValueOffset = globalValueOffset
+    }
+}
+
+struct ColorPreset: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    var colors: ColorConfiguration
+
+    init(
+        id: String = UUID().uuidString,
+        name: String = "1",
+        colors: ColorConfiguration = ColorConfiguration()
+    ) {
+        self.id = id
+        self.name = name
+        self.colors = colors
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "1"
+        colors = try c.decodeIfPresent(ColorConfiguration.self, forKey: .colors) ?? ColorConfiguration()
+    }
+}
+
 enum EffectColoring {
     static func isRandomMode(_ mode: String) -> Bool {
         mode == TrailColorMode.random.rawValue

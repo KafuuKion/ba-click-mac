@@ -36,6 +36,34 @@ struct SettingsPanelView: View {
             }
 
             Section {
+                if store.model.colorPresets.isEmpty {
+                    Text(L10n.t("colorPresetsEmpty"))
+                        .foregroundStyle(.secondary)
+                } else {
+                    let activeColors = ColorConfiguration.capture(from: store.model)
+                    ForEach(store.model.colorPresets) { preset in
+                        ColorPresetRow(
+                            preset: preset,
+                            isCurrent: preset.colors == activeColors,
+                            onApply: { store.applyColorPreset(id: preset.id) },
+                            onUpdate: { store.updateColorPreset(id: preset.id) },
+                            onRename: { store.renameColorPreset(id: preset.id, to: $0) },
+                            onDelete: { store.removeColorPreset(id: preset.id) }
+                        )
+                    }
+                }
+            } header: {
+                HStack {
+                    Text(L10n.t("sectionColorPresets"))
+                    Spacer()
+                    Button(L10n.t("saveColorPreset")) {
+                        store.saveCurrentColorPreset()
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            Section {
                 slider(
                     L10n.t("hueOffset"),
                     value: store.binding(\.globalHueOffset),
@@ -832,6 +860,55 @@ private struct HexColorRow: View {
         } else {
             draft = ColorHex.normalize(hex) ?? hex
         }
+    }
+}
+
+private struct ColorPresetRow: View {
+    let preset: ColorPreset
+    let isCurrent: Bool
+    let onApply: () -> Void
+    let onUpdate: () -> Void
+    let onRename: (String) -> Void
+    let onDelete: () -> Void
+
+    @State private var nameDraft = ""
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isCurrent ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary.opacity(0.45))
+                .imageScale(.small)
+            TextField("", text: $nameDraft, prompt: Text(L10n.t("colorPresetNamePrompt")))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focused($nameFocused)
+                .onSubmit { commitName() }
+                .onChange(of: nameFocused) { _, focused in
+                    if !focused { commitName() }
+                }
+                .onAppear { nameDraft = preset.name }
+                .onChange(of: preset.name) { _, newName in
+                    if !nameFocused { nameDraft = newName }
+                }
+            Button(L10n.t("applyColorPreset"), action: onApply)
+                .controlSize(.small)
+            Button(L10n.t("updateColorPreset"), action: onUpdate)
+                .controlSize(.small)
+            Button(L10n.t("removePaletteColor"), action: onDelete)
+                .controlSize(.small)
+        }
+    }
+
+    private func commitName() {
+        let trimmed = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            nameDraft = preset.name
+            return
+        }
+        nameDraft = trimmed
+        onRename(trimmed)
     }
 }
 

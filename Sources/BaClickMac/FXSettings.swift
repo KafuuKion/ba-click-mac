@@ -113,6 +113,7 @@ struct FXSettings: Codable {
     static let defaultGlobalValueOffset: Float = 0
     static let globalColorComponentOffsetMin: Float = -1
     static let globalColorComponentOffsetMax: Float = 1
+    static let defaultColorPresets: [ColorPreset] = []
 
     var diskScale: Float
     var ringScale: Float
@@ -200,6 +201,7 @@ struct FXSettings: Codable {
     var globalHueOffset: Float
     var globalSaturationOffset: Float
     var globalValueOffset: Float
+    var colorPresets: [ColorPreset]
 
     init() {
         diskScale = Self.defaultDiskScale
@@ -279,6 +281,7 @@ struct FXSettings: Codable {
         globalHueOffset = Self.defaultGlobalHueOffset
         globalSaturationOffset = Self.defaultGlobalSaturationOffset
         globalValueOffset = Self.defaultGlobalValueOffset
+        colorPresets = Self.defaultColorPresets
     }
 
     /// Lenient decoding: a `settings.json` may contain only the keys the user
@@ -371,6 +374,7 @@ struct FXSettings: Codable {
         globalSaturationOffset = min(max(rawGlobalSat, Self.globalColorComponentOffsetMin), Self.globalColorComponentOffsetMax)
         let rawGlobalVal = try c.decodeIfPresent(Float.self, forKey: .globalValueOffset) ?? Self.defaultGlobalValueOffset
         globalValueOffset = min(max(rawGlobalVal, Self.globalColorComponentOffsetMin), Self.globalColorComponentOffsetMax)
+        colorPresets = try c.decodeIfPresent([ColorPreset].self, forKey: .colorPresets) ?? Self.defaultColorPresets
     }
 
     /// Coding keys double as the single source for the "known keys" set used by
@@ -400,6 +404,7 @@ struct FXSettings: Codable {
         case rightClickColor, middleClickColor
         case clickShardSpreadScale
         case globalHueOffset, globalSaturationOffset, globalValueOffset
+        case colorPresets
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))
