@@ -111,6 +111,7 @@ final class ParticleSystem {
     /// `trailAnchorTimeout` are stale and must not spawn shards.
     private var lastPointerTime: Double?
     private var trailDistanceSinceShard: Float = 0
+    private var trailTintDistance: Float = 0
     private var lastHoldUpdateTime: Double?
     private var holdSpawnAccumulator: Double = 0
 
@@ -138,15 +139,20 @@ final class ParticleSystem {
     /// Matches the trail lifetime — a real segment is never this gapped.
     static let trailAnchorTimeout: Double = 0.3
 
+    /// Minimum cursor movement (in points) before appending a trail point.
+    static let minTrailMoveEpsilon: Float = 0.001
+
     /// One mouse sample may span many `minVertexDistance` steps. Cap the
     /// fill so a 5k-pixel flick cannot explode the ribbon; leftover length
     /// is still sliced in the renderer.
     static let maxTrailFillSteps = 48
 
     /// Vertices to insert for one jump, including the new sample. 0 means
-    /// the jump is shorter than `minDistance` and should be ignored.
+    /// the position did not change; any non-zero movement below `minDistance`
+    /// still returns 1 so slow cursor moves emit a point every tick.
     static func trailFillCount(distance: Float, minDistance: Float) -> Int {
-        guard minDistance > 0, distance >= minDistance else { return 0 }
+        guard distance > minTrailMoveEpsilon else { return 0 }
+        guard minDistance > 0, distance >= minDistance else { return 1 }
         let raw = Int(ceil(Double(distance / minDistance)))
         return min(maxTrailFillSteps, max(1, raw))
     }
@@ -159,7 +165,9 @@ final class ParticleSystem {
         at position: SIMD2<Float>,
         emitTrail: Bool,
         emitShards: Bool,
-        button: ClickButton = .left
+        button: ClickButton = .left,
+        seedFrom: SIMD2<Float>? = nil,
+        seedTime: Double? = nil
     ) {
         let now = CACurrentMediaTime()
 
@@ -177,50 +185,95 @@ final class ParticleSystem {
         lastPointerTime = now
 
         guard emitTrail else { return }
-        let trailWasEmpty = trail.isEmpty
-
+        var trailWasEmpty = trail.isEmpty
         let minDistance = BAEffect.trail.minVertexDistance * scale
-        let gap = trailWasEmpty ? 0 : simd_distance(lastTrailPoint, position)
-        let fillCount = trailWasEmpty ? 1 : Self.trailFillCount(distance: gap, minDistance: minDistance)
-        guard fillCount > 0 else { return }
 
         if trailWasEmpty {
             trailHueState.reset()
             glowHueState.reset()
-        }
-        let trailTint = nextPathTint(
-            mode: trailColorMode,
-            palette: trailPalette,
-            saturation: trailHueSaturation,
-            value: trailHueValue,
-            stride: trailHueStride,
-            state: &trailHueState
-        )
-        let pointGlowTint = nextPathTint(
-            mode: glowColorMode,
-            palette: glowPalette,
-            saturation: glowHueSaturation,
-            value: glowHueValue,
-            stride: glowHueStride,
-            state: &glowHueState
-        )
-
-        if trailWasEmpty {
-            trail.append(
-                TrailPoint(
-                    position: position,
-                    time: now,
-                    tint: trailTint,
-                    glowTint: pointGlowTint,
-                    button: button
-                )
+            trailTintDistance = 0
+            let initialTrailTint = nextPathTint(
+                mode: trailColorMode,
+                palette: trailPalette,
+                saturation: trailHueSaturation,
+                value: trailHueValue,
+                stride: trailHueStride,
+                state: &trailHueState
             )
-            lastTrailPoint = position
-            glowTint = pointGlowTint
-            return
+            let initialGlowTint = nextPathTint(
+                mode: glowColorMode,
+                palette: glowPalette,
+                saturation: glowHueSaturation,
+                value: glowHueValue,
+                stride: glowHueStride,
+                state: &glowHueState
+            )
+            if let seed = seedFrom, simd_distance(seed, position) > Self.minTrailMoveEpsilon {
+                let startTime = min(seedTime ?? (now - 0.016), now)
+                trail.append(
+                    TrailPoint(
+                        position: seed,
+                        time: startTime,
+                        tint: initialTrailTint,
+                        glowTint: initialGlowTint,
+                        button: button
+                    )
+                )
+                lastTrailPoint = seed
+                glowTint = initialGlowTint
+                trailWasEmpty = false
+            } else {
+                trail.append(
+                    TrailPoint(
+                        position: position,
+                        time: now,
+                        tint: initialTrailTint,
+                        glowTint: initialGlowTint,
+                        button: button
+                    )
+                )
+                lastTrailPoint = position
+                glowTint = initialGlowTint
+                return
+            }
         }
+
+        let gap = simd_distance(lastTrailPoint, position)
+        let fillCount = Self.trailFillCount(distance: gap, minDistance: minDistance)
+        guard fillCount > 0 else { return }
 
         let from = trail[trail.count - 1]
+        trailTintDistance += gap
+        let shouldResampleTint = minDistance <= 0
+            || trailTintDistance >= minDistance
+            || from.button != button
+        let trailTint: SIMD3<Float>?
+        let pointGlowTint: SIMD3<Float>?
+        if shouldResampleTint {
+            if minDistance > 0 {
+                trailTintDistance = trailTintDistance.truncatingRemainder(dividingBy: minDistance)
+            }
+            trailTint = nextPathTint(
+                mode: trailColorMode,
+                palette: trailPalette,
+                saturation: trailHueSaturation,
+                value: trailHueValue,
+                stride: trailHueStride,
+                state: &trailHueState
+            )
+            pointGlowTint = nextPathTint(
+                mode: glowColorMode,
+                palette: glowPalette,
+                saturation: glowHueSaturation,
+                value: glowHueValue,
+                stride: glowHueStride,
+                state: &glowHueState
+            )
+        } else {
+            trailTint = from.tint
+            pointGlowTint = from.glowTint
+        }
+
         let trailHue = EffectColoring.isRandomHueMode(trailColorMode)
         let glowHue = EffectColoring.isRandomHueMode(glowColorMode)
         for step in 1...fillCount {
@@ -316,6 +369,7 @@ final class ParticleSystem {
         lastPointerPosition = nil
         lastPointerTime = nil
         trailDistanceSinceShard = 0
+        trailTintDistance = 0
         trailHueState.reset()
         glowHueState.reset()
         resetHoldState()

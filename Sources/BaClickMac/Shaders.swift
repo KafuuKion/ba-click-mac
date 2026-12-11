@@ -274,20 +274,33 @@ enum ShaderSource {
         }
         float2 uv = (float2(gid) + 0.5) * texels.zw;
         float2 srcTexel = texels.xy;
-        float4 sum =
-            src.sample(samp, uv + srcTexel * float2(-1.0, -1.0)) +
-            src.sample(samp, uv + srcTexel * float2(1.0, -1.0)) +
-            src.sample(samp, uv + srcTexel * float2(-1.0, 1.0)) +
-            src.sample(samp, uv + srcTexel * float2(1.0, 1.0));
-        float4 c = min(sum * 0.25, min(64000.0, clampValue));
+        float3 a = src.sample(samp, uv + srcTexel * float2(-2.0, -2.0)).rgb;
+        float3 b = src.sample(samp, uv + srcTexel * float2( 0.0, -2.0)).rgb;
+        float3 c = src.sample(samp, uv + srcTexel * float2( 2.0, -2.0)).rgb;
+        float3 d = src.sample(samp, uv + srcTexel * float2(-2.0,  0.0)).rgb;
+        float3 e = src.sample(samp, uv).rgb;
+        float3 f = src.sample(samp, uv + srcTexel * float2( 2.0,  0.0)).rgb;
+        float3 g = src.sample(samp, uv + srcTexel * float2(-2.0,  2.0)).rgb;
+        float3 h = src.sample(samp, uv + srcTexel * float2( 0.0,  2.0)).rgb;
+        float3 i = src.sample(samp, uv + srcTexel * float2( 2.0,  2.0)).rgb;
+        float3 j = src.sample(samp, uv + srcTexel * float2(-1.0, -1.0)).rgb;
+        float3 k = src.sample(samp, uv + srcTexel * float2( 1.0, -1.0)).rgb;
+        float3 l = src.sample(samp, uv + srcTexel * float2(-1.0,  1.0)).rgb;
+        float3 m = src.sample(samp, uv + srcTexel * float2( 1.0,  1.0)).rgb;
 
-        float brightness = max(max(c.r, c.g), c.b);
+        float3 filtered = e * 0.125
+            + (j + k + l + m) * 0.125
+            + (b + d + f + h) * 0.0625
+            + (a + c + g + i) * 0.03125;
+        float3 col = min(filtered, float3(min(64000.0, clampValue)));
+
+        float brightness = max(max(col.r, col.g), col.b);
         float soft = brightness - threshold.y;
         soft = clamp(soft, 0.0, threshold.z);
         soft = soft * soft * threshold.w;
         float contribution = max(soft, brightness - threshold.x);
         contribution /= max(brightness, 0.0001);
-        dst.write(c * contribution, gid);
+        dst.write(float4(col * contribution, 1.0), gid);
     }
 
     kernel void downsample_kernel(
@@ -302,12 +315,25 @@ enum ShaderSource {
         }
         float2 uv = (float2(gid) + 0.5) * texels.zw;
         float2 srcTexel = texels.xy;
-        float4 sum =
-            src.sample(samp, uv + srcTexel * float2(-1.0, -1.0)) +
-            src.sample(samp, uv + srcTexel * float2(1.0, -1.0)) +
-            src.sample(samp, uv + srcTexel * float2(-1.0, 1.0)) +
-            src.sample(samp, uv + srcTexel * float2(1.0, 1.0));
-        dst.write(sum * 0.25, gid);
+        float3 a = src.sample(samp, uv + srcTexel * float2(-2.0, -2.0)).rgb;
+        float3 b = src.sample(samp, uv + srcTexel * float2( 0.0, -2.0)).rgb;
+        float3 c = src.sample(samp, uv + srcTexel * float2( 2.0, -2.0)).rgb;
+        float3 d = src.sample(samp, uv + srcTexel * float2(-2.0,  0.0)).rgb;
+        float3 e = src.sample(samp, uv).rgb;
+        float3 f = src.sample(samp, uv + srcTexel * float2( 2.0,  0.0)).rgb;
+        float3 g = src.sample(samp, uv + srcTexel * float2(-2.0,  2.0)).rgb;
+        float3 h = src.sample(samp, uv + srcTexel * float2( 0.0,  2.0)).rgb;
+        float3 i = src.sample(samp, uv + srcTexel * float2( 2.0,  2.0)).rgb;
+        float3 j = src.sample(samp, uv + srcTexel * float2(-1.0, -1.0)).rgb;
+        float3 k = src.sample(samp, uv + srcTexel * float2( 1.0, -1.0)).rgb;
+        float3 l = src.sample(samp, uv + srcTexel * float2(-1.0,  1.0)).rgb;
+        float3 m = src.sample(samp, uv + srcTexel * float2( 1.0,  1.0)).rgb;
+
+        float3 filtered = e * 0.125
+            + (j + k + l + m) * 0.125
+            + (b + d + f + h) * 0.0625
+            + (a + c + g + i) * 0.03125;
+        dst.write(float4(filtered, 1.0), gid);
     }
 
     kernel void upsample_kernel(
@@ -323,17 +349,22 @@ enum ShaderSource {
             return;
         }
         float2 uv = (float2(gid) + 0.5) * texels.zw;
-        float2 offset = texels.xy * sampleScale * 0.5;
-        float4 acc =
-            coarse.sample(samp, uv + offset * float2(-1.0, -1.0)) +
-            coarse.sample(samp, uv + offset * float2(1.0, -1.0)) +
-            coarse.sample(samp, uv + offset * float2(-1.0, 1.0)) +
-            coarse.sample(samp, uv + offset * float2(1.0, 1.0));
-        dst.write(acc * 0.25 + fine.read(gid), gid);
+        float2 o = texels.xy * sampleScale * 0.75;
+        float3 acc =
+            coarse.sample(samp, uv + float2(-o.x, -o.y)).rgb * 1.0 +
+            coarse.sample(samp, uv + float2( 0.0, -o.y)).rgb * 2.0 +
+            coarse.sample(samp, uv + float2( o.x, -o.y)).rgb * 1.0 +
+            coarse.sample(samp, uv + float2(-o.x,  0.0)).rgb * 2.0 +
+            coarse.sample(samp, uv).rgb                      * 4.0 +
+            coarse.sample(samp, uv + float2( o.x,  0.0)).rgb * 2.0 +
+            coarse.sample(samp, uv + float2(-o.x,  o.y)).rgb * 1.0 +
+            coarse.sample(samp, uv + float2( 0.0,  o.y)).rgb * 2.0 +
+            coarse.sample(samp, uv + float2( o.x,  o.y)).rgb * 1.0;
+        dst.write(float4(acc * (1.0 / 16.0) + fine.read(gid).rgb, 1.0), gid);
     }
 
-    // Bloom overlay: original MXFinalBloom 4-tap composite added on top of the
-    // already-drawn core, with intensity conversion 2^(I/10)-1.
+    // Bloom overlay: 9-tap tent composite added on top of the already-drawn
+    // core, with intensity conversion 2^(I/10)-1.
     fragment float4 bloom_add_fragment(
         FullscreenOut in [[stage_in]],
         texture2d<float> bloom [[texture(0)]],
@@ -347,22 +378,27 @@ enum ShaderSource {
         constant float &bloomTintMix [[buffer(5)]]
     ) {
         float2 uv = float2(in.uv.x, 1.0 - in.uv.y);
-        float2 offset = bloomTexel * sampleScaleAndIntensity.x * 0.5;
-        float3 b =
-            bloom.sample(samp, uv + offset * float2(-1.0, -1.0)).rgb +
-            bloom.sample(samp, uv + offset * float2(1.0, -1.0)).rgb +
-            bloom.sample(samp, uv + offset * float2(-1.0, 1.0)).rgb +
-            bloom.sample(samp, uv + offset * float2(1.0, 1.0)).rgb;
-        float3 e = b * (0.25 * sampleScaleAndIntensity.y);
+        float2 o = bloomTexel * sampleScaleAndIntensity.x * 0.75;
+        float3 acc =
+            bloom.sample(samp, uv + float2(-o.x, -o.y)).rgb * 1.0 +
+            bloom.sample(samp, uv + float2( 0.0, -o.y)).rgb * 2.0 +
+            bloom.sample(samp, uv + float2( o.x, -o.y)).rgb * 1.0 +
+            bloom.sample(samp, uv + float2(-o.x,  0.0)).rgb * 2.0 +
+            bloom.sample(samp, uv).rgb                      * 4.0 +
+            bloom.sample(samp, uv + float2( o.x,  0.0)).rgb * 2.0 +
+            bloom.sample(samp, uv + float2(-o.x,  o.y)).rgb * 1.0 +
+            bloom.sample(samp, uv + float2( 0.0,  o.y)).rgb * 2.0 +
+            bloom.sample(samp, uv + float2( o.x,  o.y)).rgb * 1.0;
+        float3 e = acc * ((1.0 / 16.0) * sampleScaleAndIntensity.y);
 
         float lum = max(max(e.r, e.g), e.b);
-        if (lum <= 0.001) {
+        if (lum <= 0.0001) {
             return float4(0.0);
         }
         // Point-source falloff: a = lum/(lum+k). Lifts the faint mid/far halo
         // so the overall glow is visible, stays smooth toward a bright but
         // narrow core (no flat filled blob), ~1/r^2-like.
-        float a = clamp(lum / (lum + max(falloff, 0.05)), 0.0, 1.0);
+        float a = clamp(lum / (lum + max(falloff, 0.05)), 0.0, 1.0) * smoothstep(0.0001, 0.001, lum);
         // Premultiplied src-over. Inner/outer tints come from settings so the
         // trail core color and the glow color can be chosen separately.
         float3 n = e / lum;

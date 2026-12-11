@@ -106,7 +106,8 @@ func testParticleSystem() {
         ParticleSystem.trailFillCount(distance: minTrail * 200, minDistance: minTrail) == ParticleSystem.maxTrailFillSteps,
         "fill count caps so one flick cannot explode the ribbon"
     )
-    expect(ParticleSystem.trailFillCount(distance: minTrail * 0.5, minDistance: minTrail) == 0, "sub-min jump is ignored")
+    expect(ParticleSystem.trailFillCount(distance: minTrail * 0.5, minDistance: minTrail) == 1, "sub-min movement emits 1 live point")
+    expect(ParticleSystem.trailFillCount(distance: 0, minDistance: minTrail) == 0, "zero movement emits no duplicate point")
     ps2.addTrailPoint(at: SIMD2(0, 0))
     ps2.addTrailPoint(at: SIMD2(0, 0))
     expect(ps2.trail.count == 1, "identical trail points deduped")
@@ -490,10 +491,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "2.0.0", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 0, 0], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.8.2") == 1, "2.0.0 is after 1.8.2")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.0.0 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "2.0.1", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 0, 1], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.0.0") == 1, "2.0.1 is after 2.0.0")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.0.1 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -1921,6 +1922,29 @@ func testPerformanceRefactorPipelinesAndMonitors() {
     }
 }
 
+func testSlowTrailGeneration() {
+    let psSlow = ParticleSystem()
+    psSlow.setViewportHeight(1080)
+    psSlow.addPointerSample(at: SIMD2(10, 10), emitTrail: true, emitShards: false)
+    for i in 1...10 {
+        psSlow.addPointerSample(at: SIMD2(10 + Float(i) * 0.5, 10), emitTrail: true, emitShards: false)
+    }
+    expect(psSlow.trail.count == 11, "slow 0.5pt steps append on every tick instead of stalling")
+    expect(approx(psSlow.trail.last!.position.x, 15.0), "slow trail head tracks live cursor")
+
+    let psSeed = ParticleSystem()
+    psSeed.setViewportHeight(1080)
+    psSeed.addPointerSample(
+        at: SIMD2(100.5, 200),
+        emitTrail: true,
+        emitShards: false,
+        seedFrom: SIMD2(100, 200),
+        seedTime: 1.0
+    )
+    expect(psSeed.trail.count == 2, "seedFrom emits a 2-point visible segment on first slow move")
+    expect(psSeed.hasVisibleContent(), "slow seeded trail is immediately visible")
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -1946,6 +1970,7 @@ testSingleInstanceLock()
 testClickButtonColorAndHoldFeatures()
 testClickShardSpreadAndLifetime()
 testPerformanceRefactorPipelinesAndMonitors()
+testSlowTrailGeneration()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

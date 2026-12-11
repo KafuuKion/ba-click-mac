@@ -783,7 +783,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         )
         encoder.setBytes(&texels, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         let linearThreshold = Renderer.gammaToLinearUnit(settings.bloomThreshold)
-        let knee: Float = 0.00001
+        let knee = max(linearThreshold * 0.5, Float(0.00001))
         var thresholdVec = SIMD4<Float>(
             linearThreshold,
             linearThreshold - knee,
@@ -1207,9 +1207,28 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         trailOffsets.removeAll(keepingCapacity: true)
         trailOffsets.reserveCapacity(points.count)
+        let normalSpan = max(Float(3.0), halfWidth)
         for i in 0..<points.count {
-            let incoming = i > 0 ? trailTangents[i - 1] : nil
-            let outgoing = i + 1 < points.count ? trailTangents[i] : nil
+            var incoming: SIMD2<Float>? = i > 0 ? trailTangents[i - 1] : nil
+            if i > 0 {
+                var j = i - 1
+                while j > 0 && (trailDistances[i] - trailDistances[j]) < normalSpan {
+                    j -= 1
+                }
+                if let tangent = TrailRibbonGeometry.segmentTangent(from: points[j].position, to: points[i].position) {
+                    incoming = tangent
+                }
+            }
+            var outgoing: SIMD2<Float>? = i + 1 < points.count ? trailTangents[i] : nil
+            if i + 1 < points.count {
+                var k = i + 1
+                while k < points.count - 1 && (trailDistances[k] - trailDistances[i]) < normalSpan {
+                    k += 1
+                }
+                if let tangent = TrailRibbonGeometry.segmentTangent(from: points[i].position, to: points[k].position) {
+                    outgoing = tangent
+                }
+            }
             if let incoming, let outgoing {
                 trailOffsets.append(TrailRibbonGeometry.miterOffset(incoming: incoming, outgoing: outgoing))
             } else if let incoming {
@@ -1584,8 +1603,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         let bloomWidth = Int(sceneSize.width)
         let bloomHeight = Int(sceneSize.height)
         guard bloomWidth > 0, bloomHeight > 0 else { return false }
+        let hdrWidth = max(1, bloomWidth * 2)
+        let hdrHeight = max(1, bloomHeight * 2)
         let neededUp = max(0, bloomLevelCount - 1)
-        if hdrSceneTexture != nil,
+        if let hdr = hdrSceneTexture,
+           hdr.width == hdrWidth,
+           hdr.height == hdrHeight,
            bloomDownTextures.count == bloomLevelCount,
            bloomUpTextures.count == neededUp {
             return true
@@ -1593,8 +1616,8 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: bloomPixelFormat,
-            width: bloomWidth,
-            height: bloomHeight,
+            width: hdrWidth,
+            height: hdrHeight,
             mipmapped: false
         )
         descriptor.storageMode = .private

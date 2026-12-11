@@ -769,14 +769,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if wantTrail || wantMoveShards {
                 let point = NSEvent.mouseLocation
                 if point != lastSampledMouseLocation {
+                    let previousPoint = lastSampledMouseLocation
                     lastSampledMouseLocation = point
                     // The sample belongs to the display the cursor is on.
                     if let routed = overlay(containing: point) {
+                        var seedFrom: SIMD2<Float>?
+                        var seedTime: Double?
+                        if wantTrail,
+                           routed.overlay.renderer.particleSystem.trail.isEmpty,
+                           let prev = previousPoint,
+                           let prevRouted = overlay(containing: prev),
+                           prevRouted.overlay === routed.overlay {
+                            let dist = simd_distance(prevRouted.localPoint, routed.localPoint)
+                            if dist > ParticleSystem.minTrailMoveEpsilon && dist <= 200 {
+                                seedFrom = prevRouted.localPoint
+                                seedTime = now - min(currentRenderInterval, 0.05)
+                            }
+                        }
                         routed.overlay.renderer.particleSystem.addPointerSample(
                             at: routed.localPoint,
                             emitTrail: wantTrail,
                             emitShards: wantMoveShards,
-                            button: heldButton ?? .left
+                            button: heldButton ?? .left,
+                            seedFrom: seedFrom,
+                            seedTime: seedTime
                         )
                     }
                 }
