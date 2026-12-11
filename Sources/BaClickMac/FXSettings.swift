@@ -30,6 +30,7 @@ struct FXSettings: Codable {
     // Panel controls.
     static let defaultEnabled: Bool = true
     static let defaultTrailAlwaysVisible: Bool = true
+    static let defaultTrailSmoothingEnabled: Bool = true
     static let defaultRightClickEnabled: Bool = true
     static let defaultMiddleClickEnabled: Bool = true
     static let defaultPowerConnectedOnly: Bool = false
@@ -131,6 +132,7 @@ struct FXSettings: Codable {
     // Panel controls.
     var enabled: Bool
     var trailAlwaysVisible: Bool
+    var trailSmoothingEnabled: Bool
     var rightClickEnabled: Bool
     var middleClickEnabled: Bool
     /// Battery saver: when true, effects only run on AC power.
@@ -219,6 +221,7 @@ struct FXSettings: Codable {
         bloomBoost = Self.defaultBloomBoost
         enabled = Self.defaultEnabled
         trailAlwaysVisible = Self.defaultTrailAlwaysVisible
+        trailSmoothingEnabled = Self.defaultTrailSmoothingEnabled
         rightClickEnabled = Self.defaultRightClickEnabled
         middleClickEnabled = Self.defaultMiddleClickEnabled
         powerConnectedOnly = Self.defaultPowerConnectedOnly
@@ -305,6 +308,7 @@ struct FXSettings: Codable {
         bloomBoost = try c.decodeIfPresent(Float.self, forKey: .bloomBoost) ?? Self.defaultBloomBoost
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? Self.defaultEnabled
         trailAlwaysVisible = try c.decodeIfPresent(Bool.self, forKey: .trailAlwaysVisible) ?? Self.defaultTrailAlwaysVisible
+        trailSmoothingEnabled = try c.decodeIfPresent(Bool.self, forKey: .trailSmoothingEnabled) ?? Self.defaultTrailSmoothingEnabled
         rightClickEnabled = try c.decodeIfPresent(Bool.self, forKey: .rightClickEnabled) ?? Self.defaultRightClickEnabled
         middleClickEnabled = try c.decodeIfPresent(Bool.self, forKey: .middleClickEnabled) ?? Self.defaultMiddleClickEnabled
         powerConnectedOnly = try c.decodeIfPresent(Bool.self, forKey: .powerConnectedOnly) ?? Self.defaultPowerConnectedOnly
@@ -384,7 +388,7 @@ struct FXSettings: Codable {
         case clickBloomStrength, trailBloomStrength
         case bloomStrength, bloomLevels, bloomDiffusion, bloomThreshold
         case bloomFalloff, bloomBoost
-        case enabled, trailAlwaysVisible, powerConnectedOnly, autoUpdateCheck
+        case enabled, trailAlwaysVisible, trailSmoothingEnabled, powerConnectedOnly, autoUpdateCheck
         case language, clickCountEnabled, clickCount, disabledApps
         case rightClickEnabled, middleClickEnabled
         case clickBrightness, trailBrightness, clickDiskOpacity, triangleOpacity, triangleScale, themeAssets, refreshRate

@@ -491,10 +491,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "2.2.1", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 2, 1], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.2.0") == 1, "2.2.1 is after 2.2.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.2.1 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "2.3.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 3, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.2.1") == 1, "2.3.0 is after 2.2.1")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.3.0 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -2114,6 +2114,39 @@ func testLogicalPointScaling() {
     expect(m2160.ringRadius <= BAEffect.rings.radiusMax + 1 && m2160.ringRadius >= BAEffect.rings.radiusMin - 1, "2160pt ring radius stays uninflated in logical points")
 }
 
+func testTrailCurveSmoothing() {
+    let defaults = FXSettings()
+    expect(defaults.trailSmoothingEnabled == true, "trailSmoothingEnabled defaults to true")
+
+    let json = "{\"trailSmoothingEnabled\": false}".data(using: .utf8)!
+    let decoded = try? JSONDecoder().decode(FXSettings.self, from: json)
+    expect(decoded?.trailSmoothingEnabled == false, "trailSmoothingEnabled decodes from JSON")
+
+    // Collinear line stays exact.
+    let l0 = SIMD2<Float>(0, 0)
+    let l1 = SIMD2<Float>(20, 10)
+    let l2 = SIMD2<Float>(40, 20)
+    let l3 = SIMD2<Float>(60, 30)
+    let midLine = TrailCurveSmoother.evalCentripetalCatmullRom(p0: l0, p1: l1, p2: l2, p3: l3, u: 0.5)
+    expect(approx(midLine.x, 30, 0.01) && approx(midLine.y, 15, 0.01), "centripetal Catmull-Rom reproduces straight lines linearly")
+    expect(TrailCurveSmoother.adaptiveSubdivisions(p0: l0, p1: l1, p2: l2, p3: l3) == 1, "straight line needs only 1 subdivision")
+
+    // Endpoints are interpolated exactly.
+    let c0 = SIMD2<Float>(0, 0)
+    let c1 = SIMD2<Float>(40, 0)
+    let c2 = SIMD2<Float>(40, 40)
+    let c3 = SIMD2<Float>(0, 40)
+    let startPt = TrailCurveSmoother.evalCentripetalCatmullRom(p0: c0, p1: c1, p2: c2, p3: c3, u: 0)
+    let endPt = TrailCurveSmoother.evalCentripetalCatmullRom(p0: c0, p1: c1, p2: c2, p3: c3, u: 1)
+    expect(approx(startPt.x, c1.x) && approx(startPt.y, c1.y), "curve passes through p1 at u=0")
+    expect(approx(endPt.x, c2.x) && approx(endPt.y, c2.y), "curve passes through p2 at u=1")
+
+    // Turning arc bends smoothly outward (+x > 40) without loops.
+    let arcMid = TrailCurveSmoother.evalCentripetalCatmullRom(p0: c0, p1: c1, p2: c2, p3: c3, u: 0.5)
+    expect(arcMid.x > 40 && approx(arcMid.y, 20, 0.1), "turning arc bends smoothly outward around circle corner")
+    expect(TrailCurveSmoother.adaptiveSubdivisions(p0: c0, p1: c1, p2: c2, p3: c3) >= 2, "curved corner triggers multi-step subdivision")
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -2143,6 +2176,7 @@ testSlowTrailGeneration()
 testGlobalColorOffset()
 testColorPresets()
 testLogicalPointScaling()
+testTrailCurveSmoothing()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

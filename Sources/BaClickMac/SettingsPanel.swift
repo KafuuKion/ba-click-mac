@@ -187,6 +187,11 @@ struct SettingsPanelView: View {
                     isOn: store.trailOnlyWhenHoldingBinding(),
                     help: L10n.t("trailOnlyWhenHoldingHelp")
                 )
+                switchRow(
+                    L10n.t("trailSmoothing"),
+                    isOn: store.binding(\.trailSmoothingEnabled),
+                    help: L10n.t("trailSmoothingHelp")
+                )
                 slider(L10n.t("trailThickness"), value: store.binding(\.trailScale), range: 0.5...5.0)
                 slider(
                     L10n.t("trailBrightness"),

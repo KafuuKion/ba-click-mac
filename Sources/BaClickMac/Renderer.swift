@@ -79,6 +79,66 @@ enum TrailRibbonGeometry {
     }
 }
 
+/// Low-cost centripetal Catmull-Rom evaluator for smoothing cursor trails
+/// without cusps or overshoot loops.
+enum TrailCurveSmoother {
+    static func evalCentripetalCatmullRom(
+        p0: SIMD2<Float>,
+        p1: SIMD2<Float>,
+        p2: SIMD2<Float>,
+        p3: SIMD2<Float>,
+        u: Float
+    ) -> SIMD2<Float> {
+        let clampedU = min(max(u, 0), 1)
+        if clampedU <= 0 { return p1 }
+        if clampedU >= 1 { return p2 }
+
+        let q0 = simd_length_squared(p1 - p0) < 0.0001 ? (p1 + (p1 - p2)) : p0
+        let q3 = simd_length_squared(p3 - p2) < 0.0001 ? (p2 + (p2 - p1)) : p3
+
+        let d01 = pow(max(simd_length_squared(p1 - q0), 1e-6), 0.25)
+        let d12 = pow(max(simd_length_squared(p2 - p1), 1e-6), 0.25)
+        let d23 = pow(max(simd_length_squared(q3 - p2), 1e-6), 0.25)
+
+        let t0: Float = 0
+        let t1 = t0 + d01
+        let t2 = t1 + d12
+        let t3 = t2 + d23
+        let t = t1 + (t2 - t1) * clampedU
+
+        let a1 = ((t1 - t) / d01) * q0 + ((t - t0) / d01) * p1
+        let a2 = ((t2 - t) / d12) * p1 + ((t - t1) / d12) * p2
+        let a3 = ((t3 - t) / d23) * p2 + ((t - t2) / d23) * q3
+
+        let b1 = ((t2 - t) / (t2 - t0)) * a1 + ((t - t0) / (t2 - t0)) * a2
+        let b2 = ((t3 - t) / (t3 - t1)) * a2 + ((t - t1) / (t3 - t1)) * a3
+
+        return ((t2 - t) / d12) * b1 + ((t - t1) / d12) * b2
+    }
+
+    static func adaptiveSubdivisions(
+        p0: SIMD2<Float>,
+        p1: SIMD2<Float>,
+        p2: SIMD2<Float>,
+        p3: SIMD2<Float>
+    ) -> Int {
+        let segLen = simd_distance(p1, p2)
+        guard segLen >= 3.0 else { return 1 }
+
+        let d12 = (p2 - p1) / segLen
+        let d01 = TrailRibbonGeometry.segmentTangent(from: p0, to: p1) ?? d12
+        let d23 = TrailRibbonGeometry.segmentTangent(from: p2, to: p3) ?? d12
+
+        let cos1 = min(max(simd_dot(d01, d12), -1), 1)
+        let cos2 = min(max(simd_dot(d12, d23), -1), 1)
+        let minCos = min(cos1, cos2)
+        guard minCos < 0.996 else { return 1 }
+
+        let turnAngle = acos(minCos)
+        return min(8, max(2, Int(ceil(Double(turnAngle / 0.14)))))
+    }
+}
+
 struct RingVertex {
     var a: SIMD4<Float> // position.xy, localPos.xy
     var b: SIMD4<Float> // innerEdge, outerEdge, rotation, direction
@@ -258,6 +318,13 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var trailColors: [SIMD3<Float>] = []
     private var trailOffsets: [SIMD2<Float>] = []
     private var trailSlices: [TrailSlice] = []
+    private var rawTrailPositions: [SIMD2<Float>] = []
+    private var rawTrailHueSteps: [Int] = []
+    private var smoothedAnchorIndices: [Int] = []
+    private var smoothedPositions: [SIMD2<Float>] = []
+    private var smoothedFades: [Float] = []
+    private var smoothedColors: [SIMD3<Float>] = []
+    private var smoothedHueSteps: [Int] = []
 
     // 2-slot reusable Metal vertex staging buffers for draws > 4096 bytes.
     private var stagingBuffers: [MTLBuffer?] = [nil, nil]
@@ -1233,25 +1300,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         guard points.count >= 2 else { return }
         let lifetime = BAEffect.trail.lifetimeSec
         let style = trailRibbonStyle(source)
-
-        trailLengths.removeAll(keepingCapacity: true)
-        trailDistances.removeAll(keepingCapacity: true)
-        trailTangents.removeAll(keepingCapacity: true)
-        trailDistances.append(0)
-
-        var totalLength: Float = 0
-        for i in 1..<points.count {
-            let delta = points[i].position - points[i - 1].position
-            let len = simd_length(delta)
-            trailLengths.append(len)
-            totalLength += len
-            trailDistances.append(totalLength)
-            trailTangents.append(len > 0.0001 ? (delta / len) : nil)
-        }
-        guard totalLength > 0 else { return }
-        let invTotalLength = 1 / totalLength
-
         let halfWidth = BAEffect.trail.width * settings.trailScale * scale * 0.5
+
         trailFades.removeAll(keepingCapacity: true)
         trailColors.removeAll(keepingCapacity: true)
         trailFades.reserveCapacity(points.count)
@@ -1265,27 +1315,188 @@ final class Renderer: NSObject, MTKViewDelegate {
             trailColors.append(applyGlobalColorOffset(trailPointColor(point: point, baseBytes: baseBytes)))
         }
 
+        if settings.trailSmoothingEnabled && points.count >= 3 {
+            smoothedAnchorIndices.removeAll(keepingCapacity: true)
+            smoothedAnchorIndices.reserveCapacity(points.count)
+            smoothedAnchorIndices.append(0)
+            if points.count > 2 {
+                for i in 1..<(points.count - 1) {
+                    let pt = points[i]
+                    guard pt.isSample else { continue }
+                    let prevAnchorIdx = smoothedAnchorIndices[smoothedAnchorIndices.count - 1]
+                    let prevAnchor = points[prevAnchorIdx]
+                    let dist = simd_distance(pt.position, prevAnchor.position)
+                    let buttonChanged = pt.button != prevAnchor.button || pt.transitionFromButton != nil
+                    if dist >= 3.0 || buttonChanged {
+                        smoothedAnchorIndices.append(i)
+                    }
+                }
+            }
+            let lastIdx = points.count - 1
+            if let prevIdx = smoothedAnchorIndices.last,
+               simd_distance(points[lastIdx].position, points[prevIdx].position) < 0.001,
+               smoothedAnchorIndices.count >= 2 {
+                smoothedAnchorIndices[smoothedAnchorIndices.count - 1] = lastIdx
+            } else if smoothedAnchorIndices.last != lastIdx {
+                smoothedAnchorIndices.append(lastIdx)
+            }
+
+            if smoothedAnchorIndices.count >= 3 {
+                smoothedPositions.removeAll(keepingCapacity: true)
+                smoothedFades.removeAll(keepingCapacity: true)
+                smoothedColors.removeAll(keepingCapacity: true)
+                smoothedHueSteps.removeAll(keepingCapacity: true)
+
+                let firstIdx = smoothedAnchorIndices[0]
+                smoothedPositions.append(points[firstIdx].position)
+                smoothedFades.append(trailFades[firstIdx])
+                smoothedColors.append(trailColors[firstIdx])
+
+                let anchorCount = smoothedAnchorIndices.count
+                for seg in 1..<anchorCount {
+                    let a1 = smoothedAnchorIndices[seg - 1]
+                    let a2 = smoothedAnchorIndices[seg]
+                    let p1 = points[a1].position
+                    let p2 = points[a2].position
+                    let p0 = seg >= 2 ? points[smoothedAnchorIndices[seg - 2]].position : (p1 + (p1 - p2))
+                    let p3 = seg + 1 < anchorCount ? points[smoothedAnchorIndices[seg + 1]].position : (p2 + (p2 - p1))
+
+                    let subdiv = TrailCurveSmoother.adaptiveSubdivisions(p0: p0, p1: p1, p2: p2, p3: p3)
+                    let color0 = trailColors[a1]
+                    let color1 = trailColors[a2]
+                    let hueSteps = segmentHueSteps(
+                        fromPoint: points[a1],
+                        toPoint: points[a2],
+                        color0: color0,
+                        color1: color1,
+                        style: style
+                    )
+                    let steps = max(subdiv, hueSteps)
+                    let fade0 = trailFades[a1]
+                    let fade1 = trailFades[a2]
+                    let hueInterpolate = hueSteps > 1
+
+                    for step in 1...steps {
+                        let u = Float(step) / Float(steps)
+                        let pos = TrailCurveSmoother.evalCentripetalCatmullRom(p0: p0, p1: p1, p2: p2, p3: p3, u: u)
+                        let fade = fade0 + (fade1 - fade0) * u
+                        let col = ribbonSegmentColor(from: color0, to: color1, t: u, hueInterpolate: hueInterpolate)
+                        smoothedPositions.append(pos)
+                        smoothedFades.append(fade)
+                        smoothedColors.append(col)
+                        smoothedHueSteps.append(1)
+                    }
+                }
+
+                buildTrailRibbon(
+                    positions: smoothedPositions,
+                    fades: smoothedFades,
+                    colors: smoothedColors,
+                    hueStepsPerSegment: smoothedHueSteps,
+                    halfWidth: halfWidth,
+                    to: &vertices
+                )
+                return
+            }
+        }
+
+        rawTrailPositions.removeAll(keepingCapacity: true)
+        rawTrailHueSteps.removeAll(keepingCapacity: true)
+        rawTrailPositions.reserveCapacity(points.count)
+        rawTrailHueSteps.reserveCapacity(max(0, points.count - 1))
+        for i in points.indices {
+            rawTrailPositions.append(points[i].position)
+            if i > 0 {
+                let hueSteps = segmentHueSteps(
+                    fromPoint: points[i - 1],
+                    toPoint: points[i],
+                    color0: trailColors[i - 1],
+                    color1: trailColors[i],
+                    style: style
+                )
+                rawTrailHueSteps.append(hueSteps)
+            }
+        }
+
+        buildTrailRibbon(
+            positions: rawTrailPositions,
+            fades: trailFades,
+            colors: trailColors,
+            hueStepsPerSegment: rawTrailHueSteps,
+            halfWidth: halfWidth,
+            to: &vertices
+        )
+    }
+
+    private func segmentHueSteps(
+        fromPoint: TrailPoint,
+        toPoint: TrailPoint,
+        color0: SIMD3<Float>,
+        color1: SIMD3<Float>,
+        style: TrailRibbonStyle
+    ) -> Int {
+        let buttonChanged = fromPoint.button != toPoint.button
+            || fromPoint.transitionFromButton != nil
+            || toPoint.transitionFromButton != nil
+        let buttonHueTransition = buttonChanged && (
+            hasTrailHueOffset(fromPoint.button)
+                || hasTrailHueOffset(toPoint.button)
+                || (fromPoint.transitionFromButton.map { hasTrailHueOffset($0) } ?? false)
+                || (toPoint.transitionFromButton.map { hasTrailHueOffset($0) } ?? false)
+        )
+        return (style.isRandomHue || buttonHueTransition)
+            ? EffectColoring.hueGradientSteps(color0, color1)
+            : 1
+    }
+
+    private func buildTrailRibbon(
+        positions: [SIMD2<Float>],
+        fades: [Float],
+        colors: [SIMD3<Float>],
+        hueStepsPerSegment: [Int],
+        halfWidth: Float,
+        to vertices: inout [TexturedVertex]
+    ) {
+        guard positions.count >= 2 else { return }
+
+        trailLengths.removeAll(keepingCapacity: true)
+        trailDistances.removeAll(keepingCapacity: true)
+        trailTangents.removeAll(keepingCapacity: true)
+        trailDistances.append(0)
+
+        var totalLength: Float = 0
+        for i in 1..<positions.count {
+            let delta = positions[i] - positions[i - 1]
+            let len = simd_length(delta)
+            trailLengths.append(len)
+            totalLength += len
+            trailDistances.append(totalLength)
+            trailTangents.append(len > 0.0001 ? (delta / len) : nil)
+        }
+        guard totalLength > 0 else { return }
+        let invTotalLength = 1 / totalLength
+
         trailOffsets.removeAll(keepingCapacity: true)
-        trailOffsets.reserveCapacity(points.count)
+        trailOffsets.reserveCapacity(positions.count)
         let normalSpan = max(Float(3.0), halfWidth)
-        for i in 0..<points.count {
+        for i in 0..<positions.count {
             var incoming: SIMD2<Float>? = i > 0 ? trailTangents[i - 1] : nil
             if i > 0 {
                 var j = i - 1
                 while j > 0 && (trailDistances[i] - trailDistances[j]) < normalSpan {
                     j -= 1
                 }
-                if let tangent = TrailRibbonGeometry.segmentTangent(from: points[j].position, to: points[i].position) {
+                if let tangent = TrailRibbonGeometry.segmentTangent(from: positions[j], to: positions[i]) {
                     incoming = tangent
                 }
             }
-            var outgoing: SIMD2<Float>? = i + 1 < points.count ? trailTangents[i] : nil
-            if i + 1 < points.count {
+            var outgoing: SIMD2<Float>? = i + 1 < positions.count ? trailTangents[i] : nil
+            if i + 1 < positions.count {
                 var k = i + 1
-                while k < points.count - 1 && (trailDistances[k] - trailDistances[i]) < normalSpan {
+                while k < positions.count - 1 && (trailDistances[k] - trailDistances[i]) < normalSpan {
                     k += 1
                 }
-                if let tangent = TrailRibbonGeometry.segmentTangent(from: points[i].position, to: points[k].position) {
+                if let tangent = TrailRibbonGeometry.segmentTangent(from: positions[i], to: positions[k]) {
                     outgoing = tangent
                 }
             }
@@ -1302,36 +1513,23 @@ final class Renderer: NSObject, MTKViewDelegate {
 
         trailSlices.removeAll(keepingCapacity: true)
         var needAnchor = true
-        for i in 1..<points.count {
+        for i in 1..<positions.count {
             let fromIdx = i - 1
             let length = trailLengths[fromIdx]
             guard length > 0.0001 else { continue }
 
-            let color0 = trailColors[fromIdx]
-            let color1 = trailColors[i]
-            let fromPoint = points[fromIdx]
-            let toPoint = points[i]
-            let buttonChanged = fromPoint.button != toPoint.button
-                || fromPoint.transitionFromButton != nil
-                || toPoint.transitionFromButton != nil
-            let buttonHueTransition = buttonChanged && (
-                hasTrailHueOffset(fromPoint.button)
-                    || hasTrailHueOffset(toPoint.button)
-                    || (fromPoint.transitionFromButton.map { hasTrailHueOffset($0) } ?? false)
-                    || (toPoint.transitionFromButton.map { hasTrailHueOffset($0) } ?? false)
-            )
-            let hueSteps = (style.isRandomHue || buttonHueTransition)
-                ? EffectColoring.hueGradientSteps(color0, color1)
-                : 1
+            let color0 = colors[fromIdx]
+            let color1 = colors[i]
+            let hueSteps = fromIdx < hueStepsPerSegment.count ? hueStepsPerSegment[fromIdx] : 1
             let steps = TrailRibbonGeometry.sliceCount(
                 length: length,
                 hueSteps: hueSteps,
                 halfWidth: halfWidth
             )
-            let from = points[fromIdx].position
-            let to = points[i].position
-            let fade0 = trailFades[fromIdx]
-            let fade1 = trailFades[i]
+            let from = positions[fromIdx]
+            let to = positions[i]
+            let fade0 = fades[fromIdx]
+            let fade1 = fades[i]
             let fadeDelta = fade1 - fade0
             let half0 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade0, halfWidth: halfWidth)
             let half1 = TrailRibbonGeometry.scaledHalfWidth(ageFade: fade1, halfWidth: halfWidth)

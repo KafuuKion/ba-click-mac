@@ -49,6 +49,7 @@ struct TrailPoint {
     var button: ClickButton = .left
     var transitionFromButton: ClickButton? = nil
     var transitionProgress: Float = 1
+    var isSample: Bool = true
 }
 
 /// Ports the web project's FX_Touch particle state more faithfully:
@@ -219,7 +220,8 @@ final class ParticleSystem {
                         time: startTime,
                         tint: initialTrailTint,
                         glowTint: initialGlowTint,
-                        button: button
+                        button: button,
+                        isSample: true
                     )
                 )
                 lastTrailPoint = seed
@@ -232,7 +234,8 @@ final class ParticleSystem {
                         time: now,
                         tint: initialTrailTint,
                         glowTint: initialGlowTint,
-                        button: button
+                        button: button,
+                        isSample: true
                     )
                 )
                 lastTrailPoint = position
@@ -290,7 +293,8 @@ final class ParticleSystem {
                     glowTint: Self.lerpPathTint(from.glowTint, pointGlowTint, t: t, alongHue: glowHue),
                     button: button,
                     transitionFromButton: isIntermediateSwitch ? from.button : nil,
-                    transitionProgress: isIntermediateSwitch ? t : 1
+                    transitionProgress: isIntermediateSwitch ? t : 1,
+                    isSample: step == fillCount
                 )
             )
         }

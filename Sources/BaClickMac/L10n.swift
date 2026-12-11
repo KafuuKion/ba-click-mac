@@ -261,6 +261,11 @@ enum L10n {
         "applyColorPreset": ("应用", "Apply"),
         "updateColorPreset": ("更新", "Update"),
         "colorPresetNamePrompt": ("预设名称", "Preset Name"),
+        "trailSmoothing": ("尾迹平滑", "Smooth Trail Curves"),
+        "trailSmoothingHelp": (
+            "使用低开销曲线插值平滑尾迹转折，画圆和快速转弯时更顺滑",
+            "Smooths trail corners with low-cost curve interpolation for cleaner arcs and circles"
+        ),
     ]
 
     /// Japanese strings; a key missing here falls back to English. Kept
@@ -409,6 +414,8 @@ enum L10n {
         "applyColorPreset": "適用",
         "updateColorPreset": "更新",
         "colorPresetNamePrompt": "プリセット名",
+        "trailSmoothing": "トレイル曲線スムージング",
+        "trailSmoothingHelp": "低負荷な曲線補間でトレイルの角を滑らかにし、円やカーブを自然に表示します",
     ]
 
     /// Localized string for `key` in the resolved language.
