@@ -491,10 +491,10 @@ func testVersionCompare() {
 }
 
 func testAppInfoVersion() {
-    expect(AppInfo.fallbackVersion == "2.0.1", "fallbackVersion is the current fork release")
-    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 0, 1], "fallbackVersion is three-part")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.0.0") == 1, "2.0.1 is after 2.0.0")
-    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.0.1 is after upstream 1.0.0")
+    expect(AppInfo.fallbackVersion == "2.1.0", "fallbackVersion is the current fork release")
+    expect(UpdateManager.normalizeVersion(AppInfo.fallbackVersion) == [2, 1, 0], "fallbackVersion is three-part")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "2.0.1") == 1, "2.1.0 is after 2.0.1")
+    expect(UpdateManager.compare(AppInfo.fallbackVersion, "1.0.0") == 1, "2.1.0 is after upstream 1.0.0")
     expect(AppInfo.repoURL.absoluteString.contains("KafuuKion/ba-click-mac"), "repo URL is this fork")
     expect(AppInfo.releasesURL.absoluteString.contains("KafuuKion/ba-click-mac"), "releases URL is this fork")
     expect(AppInfo.latestReleaseAPI.absoluteString.contains("KafuuKion/ba-click-mac"), "latest-release API is this fork")
@@ -1945,6 +1945,38 @@ func testSlowTrailGeneration() {
     expect(psSeed.hasVisibleContent(), "slow seeded trail is immediately visible")
 }
 
+func testGlobalColorOffset() {
+    let defaults = FXSettings()
+    expect(defaults.globalHueOffset == 0, "default globalHueOffset is 0")
+    expect(defaults.globalSaturationOffset == 0, "default globalSaturationOffset is 0")
+    expect(defaults.globalValueOffset == 0, "default globalValueOffset is 0")
+
+    let json = """
+    {"globalHueOffset": 999, "globalSaturationOffset": -5, "globalValueOffset": 0.4}
+    """.data(using: .utf8)!
+    let decoded = try? JSONDecoder().decode(FXSettings.self, from: json)
+    expect(decoded != nil, "global offset decodes from JSON")
+    if let decoded {
+        expect(approx(decoded.globalHueOffset, 180), "globalHueOffset clamps to +180")
+        expect(approx(decoded.globalSaturationOffset, -1), "globalSaturationOffset clamps to -1")
+        expect(approx(decoded.globalValueOffset, 0.4), "globalValueOffset keeps valid fraction")
+    }
+
+    let base = SIMD3<Float>(255, 0, 0)
+    let identity = Renderer.applyGlobalColorOffset(base, hueOffset: 0, saturationOffset: 0, valueOffset: 0)
+    expect(identity == base, "zero global offset leaves color untouched")
+
+    let shifted = Renderer.applyGlobalColorOffset(base, hueOffset: 120, saturationOffset: 0, valueOffset: 0)
+    expect(approx(shifted.y, 255, 1) && shifted.x < 1 && shifted.z < 1, "+120deg global hue shifts red to green")
+
+    let store = SettingsStore()
+    store.model.globalHueOffset = 45
+    store.model.globalSaturationOffset = 0.25
+    store.model.globalValueOffset = -0.3
+    store.resetGlobalColorOffset()
+    expect(store.model.globalHueOffset == 0 && store.model.globalSaturationOffset == 0 && store.model.globalValueOffset == 0, "resetGlobalColorOffset zeroes all three channels")
+}
+
 testBAEval()
 testParticleSystem()
 testThemeSampler()
@@ -1971,6 +2003,7 @@ testClickButtonColorAndHoldFeatures()
 testClickShardSpreadAndLifetime()
 testPerformanceRefactorPipelinesAndMonitors()
 testSlowTrailGeneration()
+testGlobalColorOffset()
 testUpToDateLabel()
 testAutoCheckThrottle()
 testHomebrewInstallDetection()

@@ -105,6 +105,13 @@ final class SettingsStore: ObservableObject {
         changed()
     }
 
+    func resetGlobalColorOffset() {
+        model.globalHueOffset = FXSettings.defaultGlobalHueOffset
+        model.globalSaturationOffset = FXSettings.defaultGlobalSaturationOffset
+        model.globalValueOffset = FXSettings.defaultGlobalValueOffset
+        changed()
+    }
+
     func addThemeAssets(from urls: [URL]) {
         let added = ThemeLibrary.importSVGs(from: urls)
         guard !added.isEmpty else { return }

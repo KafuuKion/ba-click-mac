@@ -249,6 +249,12 @@ enum L10n {
             "在按住该按键的整个持续期间生效；切换按键时尾迹会在相邻采样点间渐变过渡",
             "Applies continuously while holding this button; trail color blends smoothly between adjacent samples on switch"
         ),
+        "sectionGlobalColorOffset": ("全局颜色偏移", "Global Color Offset"),
+        "globalColorOffsetHelp": (
+            "在不修改原有颜色配置的前提下，对全部特效叠加色相、饱和度与明度偏移",
+            "Shifts hue, saturation, and brightness across all effects without modifying your configured base colors"
+        ),
+        "resetOffset": ("重置", "Reset"),
     ]
 
     /// Japanese strings; a key missing here falls back to English. Kept
@@ -388,6 +394,9 @@ enum L10n {
         "offsetApplyToParticles": "パーティクルにも適用",
         "offsetApplyToTrail": "トレイルにも適用",
         "offsetApplyHelp": "このボタンを押している間ずっと適用されます。切替時のトレイルは隣接サンプル間で滑らかに遷移します",
+        "sectionGlobalColorOffset": "グローバル色オフセット",
+        "globalColorOffsetHelp": "元の色設定を変えずに、全エフェクトへ色相・彩度・明度のオフセットを重ねます",
+        "resetOffset": "リセット",
     ]
 
     /// Localized string for `key` in the resolved language.

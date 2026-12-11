@@ -222,6 +222,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         var bloomTintMix: Float = EffectColoring.bloomMix
         var rightClick = ButtonColorCache()
         var middleClick = ButtonColorCache()
+        var globalHueOffset: Float = 0
+        var globalSaturationOffset: Float = 0
+        var globalValueOffset: Float = 0
+        var hasGlobalColorOffset = false
     }
 
     private struct CachedThemeAsset {
@@ -482,8 +486,31 @@ final class Renderer: NSObject, MTKViewDelegate {
             startHex: settings.glowColor,
             endHex: settings.glowColorEnd
         )
-        cache.bloomInner = tints.inner
-        cache.bloomOuter = tints.outer
+        let hOffset = settings.globalHueOffset
+        let sOffset = settings.globalSaturationOffset
+        let vOffset = settings.globalValueOffset
+        let hasGlobalOffset = abs(hOffset) > 0.0001 || abs(sOffset) > 0.0001 || abs(vOffset) > 0.0001
+        cache.globalHueOffset = hOffset
+        cache.globalSaturationOffset = sOffset
+        cache.globalValueOffset = vOffset
+        cache.hasGlobalColorOffset = hasGlobalOffset
+        if hasGlobalOffset {
+            cache.bloomInner = Renderer.applyGlobalColorOffset(
+                tints.inner * 255,
+                hueOffset: hOffset,
+                saturationOffset: sOffset,
+                valueOffset: vOffset
+            ) / 255
+            cache.bloomOuter = Renderer.applyGlobalColorOffset(
+                tints.outer * 255,
+                hueOffset: hOffset,
+                saturationOffset: sOffset,
+                valueOffset: vOffset
+            ) / 255
+        } else {
+            cache.bloomInner = tints.inner
+            cache.bloomOuter = tints.outer
+        }
         cache.bloomTintMix = EffectColoring.bloomTintMix(mode: settings.glowColorMode)
         cache.rightClick = ButtonColorCache.from(settings.rightClickColor)
         cache.middleClick = ButtonColorCache.from(settings.middleClickColor)
@@ -663,7 +690,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             let tints: (inner: SIMD3<Float>, outer: SIMD3<Float>)
             if colorCache.glowIsSampled,
                let glowTint = particleSystem.glowTint {
-                let n = glowTint / 255
+                let n = applyGlobalColorOffset(glowTint) / 255
                 tints = (n, n)
             } else {
                 tints = (colorCache.bloomInner, colorCache.bloomOuter)
@@ -889,6 +916,33 @@ final class Renderer: NSObject, MTKViewDelegate {
         case glow
     }
 
+    static func applyGlobalColorOffset(
+        _ bytes255: SIMD3<Float>,
+        hueOffset: Float,
+        saturationOffset: Float,
+        valueOffset: Float
+    ) -> SIMD3<Float> {
+        guard abs(hueOffset) > 0.0001 || abs(saturationOffset) > 0.0001 || abs(valueOffset) > 0.0001 else {
+            return bytes255
+        }
+        return EffectColoring.applyHSVOffset(
+            bytes255,
+            hueDegrees: hueOffset,
+            saturationDelta: saturationOffset,
+            valueDelta: valueOffset
+        )
+    }
+
+    private func applyGlobalColorOffset(_ bytes255: SIMD3<Float>) -> SIMD3<Float> {
+        guard colorCache.hasGlobalColorOffset else { return bytes255 }
+        return EffectColoring.applyHSVOffset(
+            bytes255,
+            hueDegrees: colorCache.globalHueOffset,
+            saturationDelta: colorCache.globalSaturationOffset,
+            valueDelta: colorCache.globalValueOffset
+        )
+    }
+
     static func resolveButtonColor(
         button: ClickButton,
         progress: Float,
@@ -980,13 +1034,15 @@ final class Renderer: NSObject, MTKViewDelegate {
                     t: progress
                 )
             }
-            let color = Renderer.resolveButtonColor(
-                button: burst.button,
-                progress: progress,
-                original: original,
-                leftColor: leftColor,
-                sampledTint: colorSource == .glow ? burst.glowTint : burst.diskTint,
-                cache: buttonColorCache(for: burst.button)
+            let color = applyGlobalColorOffset(
+                Renderer.resolveButtonColor(
+                    button: burst.button,
+                    progress: progress,
+                    original: original,
+                    leftColor: leftColor,
+                    sampledTint: colorSource == .glow ? burst.glowTint : burst.diskTint,
+                    cache: buttonColorCache(for: burst.button)
+                )
             )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.disk.emission)
             appendTexturedSprite(
@@ -1025,13 +1081,15 @@ final class Renderer: NSObject, MTKViewDelegate {
                     t: progress
                 )
             }
-            let color = Renderer.resolveButtonColor(
-                button: burst.button,
-                progress: progress,
-                original: original,
-                leftColor: leftColor,
-                sampledTint: colorSource == .glow ? burst.glowTint : burst.ringTint,
-                cache: buttonColorCache(for: burst.button)
+            let color = applyGlobalColorOffset(
+                Renderer.resolveButtonColor(
+                    button: burst.button,
+                    progress: progress,
+                    original: original,
+                    leftColor: leftColor,
+                    sampledTint: colorSource == .glow ? burst.glowTint : burst.ringTint,
+                    cache: buttonColorCache(for: burst.button)
+                )
             )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.rings.hdrIntensity)
 
@@ -1090,14 +1148,16 @@ final class Renderer: NSObject, MTKViewDelegate {
             } else {
                 leftColor = shard.tint ?? original
             }
-            let color = Renderer.resolveButtonColor(
-                button: shard.button,
-                progress: progress,
-                original: original,
-                leftColor: leftColor,
-                sampledTint: shard.tint,
-                cache: buttonColorCache(for: shard.button),
-                isParticle: true
+            let color = applyGlobalColorOffset(
+                Renderer.resolveButtonColor(
+                    button: shard.button,
+                    progress: progress,
+                    original: original,
+                    leftColor: leftColor,
+                    sampledTint: shard.tint,
+                    cache: buttonColorCache(for: shard.button),
+                    isParticle: true
+                )
             )
             let material = Renderer.linearEnergy(color, intensity: BAEffect.shards.hdrIntensity) * BAEffect.shards.startColor * max(settings.clickBrightness, 1.0)
             if let cachedTheme, let id = shard.themeId {
@@ -1202,7 +1262,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             trailFades.append(max(1 - ageF, 0))
             let tint = source == .trail ? point.tint : point.glowTint
             let baseBytes = trailBytes(age01: ageF, tint: tint, style: style)
-            trailColors.append(trailPointColor(point: point, baseBytes: baseBytes))
+            trailColors.append(applyGlobalColorOffset(trailPointColor(point: point, baseBytes: baseBytes)))
         }
 
         trailOffsets.removeAll(keepingCapacity: true)

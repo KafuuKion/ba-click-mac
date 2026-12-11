@@ -35,6 +35,42 @@ struct SettingsPanelView: View {
                 disabledAppsSection
             }
 
+            Section {
+                slider(
+                    L10n.t("hueOffset"),
+                    value: store.binding(\.globalHueOffset),
+                    range: FXSettings.globalHueOffsetMin...FXSettings.globalHueOffsetMax,
+                    decimals: 0
+                )
+                .help(L10n.t("globalColorOffsetHelp"))
+                slider(
+                    L10n.t("saturationOffset"),
+                    value: store.binding(\.globalSaturationOffset),
+                    range: FXSettings.globalColorComponentOffsetMin...FXSettings.globalColorComponentOffsetMax
+                )
+                .help(L10n.t("globalColorOffsetHelp"))
+                slider(
+                    L10n.t("valueOffset"),
+                    value: store.binding(\.globalValueOffset),
+                    range: FXSettings.globalColorComponentOffsetMin...FXSettings.globalColorComponentOffsetMax
+                )
+                .help(L10n.t("globalColorOffsetHelp"))
+            } header: {
+                HStack {
+                    Text(L10n.t("sectionGlobalColorOffset"))
+                    Spacer()
+                    Button(L10n.t("resetOffset")) {
+                        store.resetGlobalColorOffset()
+                    }
+                    .controlSize(.small)
+                    .disabled(
+                        store.model.globalHueOffset == 0
+                            && store.model.globalSaturationOffset == 0
+                            && store.model.globalValueOffset == 0
+                    )
+                }
+            }
+
             Section(L10n.t("sectionClickEffect")) {
                 slider(L10n.t("clickSize"), value: store.clickScaleBinding(), range: FXSettings.clickScaleMin...FXSettings.clickScaleMax)
                 slider(

@@ -106,6 +106,13 @@ struct FXSettings: Codable {
     static let bloomDiffusionMax: Float = 10.0
     static let bloomStrengthMin: Float = 0.0
     static let bloomStrengthMax: Float = 6.0
+    static let defaultGlobalHueOffset: Float = 0
+    static let globalHueOffsetMin: Float = -180
+    static let globalHueOffsetMax: Float = 180
+    static let defaultGlobalSaturationOffset: Float = 0
+    static let defaultGlobalValueOffset: Float = 0
+    static let globalColorComponentOffsetMin: Float = -1
+    static let globalColorComponentOffsetMax: Float = 1
 
     var diskScale: Float
     var ringScale: Float
@@ -190,6 +197,9 @@ struct FXSettings: Codable {
     var rightClickColor: ClickButtonColorConfig
     var middleClickColor: ClickButtonColorConfig
     var clickShardSpreadScale: Float
+    var globalHueOffset: Float
+    var globalSaturationOffset: Float
+    var globalValueOffset: Float
 
     init() {
         diskScale = Self.defaultDiskScale
@@ -266,6 +276,9 @@ struct FXSettings: Codable {
         rightClickColor = Self.defaultRightClickColor
         middleClickColor = Self.defaultMiddleClickColor
         clickShardSpreadScale = Self.defaultClickShardSpreadScale
+        globalHueOffset = Self.defaultGlobalHueOffset
+        globalSaturationOffset = Self.defaultGlobalSaturationOffset
+        globalValueOffset = Self.defaultGlobalValueOffset
     }
 
     /// Lenient decoding: a `settings.json` may contain only the keys the user
@@ -352,6 +365,12 @@ struct FXSettings: Codable {
         middleClickColor = try c.decodeIfPresent(ClickButtonColorConfig.self, forKey: .middleClickColor) ?? Self.defaultMiddleClickColor
         let rawSpreadScale = try c.decodeIfPresent(Float.self, forKey: .clickShardSpreadScale) ?? Self.defaultClickShardSpreadScale
         clickShardSpreadScale = min(max(rawSpreadScale, Self.clickShardSpreadScaleMin), Self.clickShardSpreadScaleMax)
+        let rawGlobalHue = try c.decodeIfPresent(Float.self, forKey: .globalHueOffset) ?? Self.defaultGlobalHueOffset
+        globalHueOffset = min(max(rawGlobalHue, Self.globalHueOffsetMin), Self.globalHueOffsetMax)
+        let rawGlobalSat = try c.decodeIfPresent(Float.self, forKey: .globalSaturationOffset) ?? Self.defaultGlobalSaturationOffset
+        globalSaturationOffset = min(max(rawGlobalSat, Self.globalColorComponentOffsetMin), Self.globalColorComponentOffsetMax)
+        let rawGlobalVal = try c.decodeIfPresent(Float.self, forKey: .globalValueOffset) ?? Self.defaultGlobalValueOffset
+        globalValueOffset = min(max(rawGlobalVal, Self.globalColorComponentOffsetMin), Self.globalColorComponentOffsetMax)
     }
 
     /// Coding keys double as the single source for the "known keys" set used by
@@ -380,6 +399,7 @@ struct FXSettings: Codable {
         case holdParticlesEnabled, holdParticlesRate, shardsOnlyWhenHolding
         case rightClickColor, middleClickColor
         case clickShardSpreadScale
+        case globalHueOffset, globalSaturationOffset, globalValueOffset
     }
 
     static let knownKeys: Set<String> = Set(CodingKeys.allCases.map(\.rawValue))
